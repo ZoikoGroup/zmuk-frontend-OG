@@ -218,16 +218,6 @@ export default function SimAndEsimPage() {
     esim: SimEsimDetails;
     orderRef?: string;
   } | null>(null);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [revealCode, setRevealCode] = useState<boolean>(false);
-
-  const handleCopyEsim = (text: string, key: string) => {
-    if (typeof navigator !== "undefined" && navigator.clipboard) {
-      navigator.clipboard.writeText(text);
-      setCopiedKey(key);
-      setTimeout(() => setCopiedKey(null), 2000);
-    }
-  };
 
   const loadSimOrders = useCallback(async () => {
     setIsOrdersLoading(true);
@@ -1744,7 +1734,7 @@ export default function SimAndEsimPage() {
                         className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-semibold text-[#E01C5B] bg-[#FAF1F4] hover:bg-[#F5E5EC] rounded-xl transition border border-[#E01C5B]/20 cursor-pointer"
                       >
                         <QrCode className="w-3.5 h-3.5" />
-                        <span>Show eSIM QR code</span>
+                        <span>eSIM set-up help</span>
                       </button>
                     </div>
                   )}
@@ -2721,122 +2711,36 @@ export default function SimAndEsimPage() {
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-[#0D1935]">
-                    eSIM Activation QR
+                    eSIM set-up
                   </h3>
                   <p className="text-xs text-[#5E6E8C]">
-                    {selectedEsim.orderRef ? `Order #${selectedEsim.orderRef}` : "Scan with your phone camera"}
+                    {selectedEsim.orderRef ? `Order #${selectedEsim.orderRef}` : "Installation details"}
                   </p>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  setSelectedEsim(null);
-                  setRevealCode(false);
-                }}
+                onClick={() => setSelectedEsim(null)}
                 className="w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-500 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
+            {/* R1 (CT-005): no QR / SM-DP+ / activation code is ever shown here.
+                The backend returns `credential_delivery` text to show instead. */}
             <div className="py-4 space-y-4">
-              {/* QR Image */}
-              {selectedEsim.esim.qr_image_url ? (
-                <div className="flex justify-center p-4 bg-slate-50 rounded-2xl border border-slate-200/80">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={selectedEsim.esim.qr_image_url}
-                    alt="eSIM Activation QR Code"
-                    className="w-48 h-48 object-contain rounded-lg bg-white p-2 shadow-sm"
-                  />
-                </div>
-              ) : (
-                <div className="p-4 bg-amber-50 border border-amber-200/80 rounded-2xl text-xs text-amber-800">
-                  QR image is being generated. You can use the manual activation code below.
-                </div>
-              )}
-
-              {/* SMDP Address */}
-              {selectedEsim.esim.smdp_address && (
-                <div>
-                  <label className="text-[11px] font-semibold text-[#5E6E8C] uppercase tracking-wider block mb-1">
-                    SM-DP+ Address
-                  </label>
-                  <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
-                    <span className="font-mono text-xs text-[#0D1935] flex-1 truncate">
-                      {selectedEsim.esim.smdp_address}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleCopyEsim(selectedEsim.esim.smdp_address!, "smdp")}
-                      className="text-xs font-semibold text-[#E01C5B] hover:underline flex items-center gap-1 cursor-pointer"
-                    >
-                      {copiedKey === "smdp" ? (
-                        <>
-                          <Check className="w-3.5 h-3.5" /> Copied
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3.5 h-3.5" /> Copy
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Activation Code / LPA */}
-              {(selectedEsim.esim.activation_code || selectedEsim.esim.lpa) && (
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-[11px] font-semibold text-[#5E6E8C] uppercase tracking-wider">
-                      Activation Code (LPA)
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => setRevealCode(!revealCode)}
-                      className="text-[11px] font-semibold text-[#E01C5B] hover:underline cursor-pointer"
-                    >
-                      {revealCode ? "Mask" : "Reveal full"}
-                    </button>
-                  </div>
-                  <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
-                    <span className="font-mono text-xs text-[#0D1935] flex-1 truncate">
-                      {revealCode
-                        ? (selectedEsim.esim.activation_code || selectedEsim.esim.lpa)
-                        : (selectedEsim.esim.activation_code || selectedEsim.esim.lpa)?.slice(0, 10) + "••••••••"}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleCopyEsim(
-                          selectedEsim.esim.activation_code || selectedEsim.esim.lpa || "",
-                          "activation"
-                        )
-                      }
-                      className="text-xs font-semibold text-[#E01C5B] hover:underline flex items-center gap-1 cursor-pointer"
-                    >
-                      {copiedKey === "activation" ? (
-                        <>
-                          <Check className="w-3.5 h-3.5" /> Copied
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3.5 h-3.5" /> Copy
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
-              )}
+              <div className="p-4 bg-slate-50 border border-slate-200/80 rounded-2xl text-xs text-[#3B4A68] leading-5">
+                {selectedEsim.esim.credential_delivery ||
+                  "For your security, eSIM installation details are no longer shown here. Use the setup email we sent you, or contact support if you need help."}
+              </div>
 
               <div className="p-3 bg-[#FAF1F4]/70 border border-[#E01C5B]/20 rounded-xl text-xs text-[#3B4A68] space-y-1">
                 <div className="font-semibold text-[#0D1935]">How to install:</div>
                 <ol className="list-decimal list-inside space-y-0.5 text-[11px] text-[#5E6E8C]">
                   <li>Open phone Settings &gt; Mobile Service (or Cellular).</li>
-                  <li>Tap &quot;Add eSIM&quot; or &quot;Use QR Code&quot;.</li>
-                  <li>Scan the code above while connected to Wi-Fi.</li>
+                  <li>Tap &quot;Add eSIM&quot;.</li>
+                  <li>Follow the steps in your setup email while connected to Wi-Fi.</li>
                 </ol>
               </div>
             </div>
@@ -2844,10 +2748,7 @@ export default function SimAndEsimPage() {
             <div className="pt-2 flex justify-end border-t border-slate-100">
               <button
                 type="button"
-                onClick={() => {
-                  setSelectedEsim(null);
-                  setRevealCode(false);
-                }}
+                onClick={() => setSelectedEsim(null)}
                 className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition cursor-pointer"
               >
                 Close

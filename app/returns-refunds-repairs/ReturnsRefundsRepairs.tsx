@@ -320,6 +320,10 @@ export default function ReturnsRefundsRepairs() {
 
   useEffect(() => {
     setLoggedIn(isLoggedIn());
+    // Deep link from Delivery Information: /returns-refunds-repairs?track=1 opens the track modal
+    if (new URLSearchParams(window.location.search).get("track") === "1") {
+      setTrackModalOpen(true);
+    }
   }, []);
 
   const openStartReturnWithReason = (reasonId: HelpReasonId) => {
