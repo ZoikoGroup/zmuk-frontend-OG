@@ -25,6 +25,8 @@ export interface SimEsimDetails {
   smdp_address?: string;
   activation_code?: string;
   status?: string;
+  /** R1: text to show instead of the QR / activation code */
+  credential_delivery?: string;
 }
 
 export interface SimDetail {
@@ -162,5 +164,30 @@ export async function getMySimOrders(): Promise<SimOrder[]> {
   }
 
   const data: SimOrdersResponse = await res.json();
-  return Array.isArray(data.orders) ? data.orders : [];
+  const orders = Array.isArray(data.orders) ? data.orders : [];
+  return orders.map(stripEsimCredentials);
+}
+
+/**
+ * CT-005 defence-in-depth: installable eSIM credentials (QR image URL, LPA,
+ * SM-DP+ address, activation code) must never reach frontend state, even if a
+ * backend response still includes them. Only the non-secret `ready`/`status`
+ * flags are kept.
+ */
+function stripEsimCredentials(order: SimOrder): SimOrder {
+  return {
+    ...order,
+    sims: Array.isArray(order.sims)
+      ? order.sims.map((sim) => ({
+          ...sim,
+          esim: sim.esim
+            ? {
+                ready: Boolean(sim.esim.ready),
+                status: sim.esim.status,
+                credential_delivery: sim.esim.credential_delivery,
+              }
+            : sim.esim,
+        }))
+      : order.sims,
+  };
 }

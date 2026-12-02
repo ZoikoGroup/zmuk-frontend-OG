@@ -1,29 +1,33 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+/**
+ * Change SIM type — built to "FRONTEND_GUIDE_Change-SIM-type" (CT-005).
+ *
+ * Golden rules followed here:
+ *  - status text = backend `message` (never our own wording)
+ *  - buttons only from `allowed_actions`
+ *  - only `target.type` is offered
+ *  - `available:false` → show blocked_reasons[].message + support link
+ *  - Idempotency-Key per form session (new key if the form changes)
+ *  - no price ever shown; consent + device answers never pre-ticked
+ *  - eSIM credentials are NOT handled on this page (see ./[caseId]/esim-setup)
+ *  - poll status at most every 30s, only while the page is open and visible
+ */
+
+import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
-  Cpu,
   Smartphone,
-  ShieldCheck,
   CheckCircle2,
-  Clock,
-  QrCode,
-  Truck,
-  ArrowRight,
-  ArrowLeft,
-  Check,
   ChevronRight,
+  ArrowLeft,
   AlertTriangle,
-  Lock,
-  Wifi,
-  Copy,
-  Info,
   Loader2,
-  KeyRound,
   RefreshCw,
-  ExternalLink,
+  Truck,
+  Info,
+  Headphones,
 } from "lucide-react";
 
 import DashboardSidebar from "../../components/DashboardSidebar";
@@ -33,17 +37,47 @@ import {
   ReportActivityModal,
   ComparePlansModal,
 } from "../../components/DashboardModals";
-
+import { getLines, Line } from "../../add-new-number/addLineApi";
 import {
-  fetchSimTypeOptions,
-  fetchTypeChangeQuote,
-  submitTypeChangeOrder,
-  SimTypeOption,
-  TypeChangeQuote,
-  TypeChangeCaseStatus,
-} from "../../../services/simTypeChangeApi";
+  SimChangeCase,
+  SimChangeError,
+  SimChangeQuote,
+  SimTypeOptions,
+  DeviceAnswers,
+  DeliveryAddress,
+  getSimTypeOptions,
+  postQuote,
+  createRequest,
+  listRequests,
+  getRequest,
+  confirmRequest,
+  cancelRequest,
+  confirmReceipt,
+  reportInstalled,
+  reportUnauthorised,
+  newIdempotencyKey,
+  trackerStep,
+  TRACKER_STEPS,
+  OFF_TRACK_STATUSES,
+  PHYSICAL_SUBSTEP,
+  ESIM_SUBSTEP,
+  CONSENT_TEXT,
+} from "../../../services/simChangeApi";
 
-export default function ChangeSimTypePage() {
+const POLL_MS = 30_000;
+const SUPPORT_HREF = "/dashboard/support";
+
+type Panel = "confirm" | "cancel" | "receipt" | "report" | null;
+
+function formatLineNumber(msisdn?: string | null): string {
+  if (!msisdn) return "Number pending";
+  let s = String(msisdn).replace(/\D/g, "");
+  if (s.startsWith("44")) s = "0" + s.slice(2);
+  if (s.length === 11 && s.startsWith("0")) return `${s.slice(0, 5)} ${s.slice(5)}`;
+  return String(msisdn);
+}
+
+function ChangeSimTypeInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -52,79 +86,52 @@ export default function ChangeSimTypePage() {
   const [sidebarTab, setSidebarTab] = useState("sim-esim");
   const [navSearch, setNavSearch] = useState("");
   const [userName, setUserName] = useState("Account Holder");
-  const [userRole, setUserRole] = useState("Primary subscriber");
-  const [unreadNotifications, setUnreadNotifications] = useState(0);
-
-  // Modals
+  const [userRole] = useState("Primary subscriber");
   const [boosterOpen, setBoosterOpen] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [comparePlansOpen, setComparePlansOpen] = useState(false);
 
-  // ── Stepper (Stage 1 to 4) ──
-  // 1: Check & Target -> 2: Verify Identity -> 3: Confirm Switch -> 4: Provision & Track
-  const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4>(1);
+  // ── Lines ──
+  const [lines, setLines] = useState<Line[]>([]);
+  const [lineId, setLineId] = useState<string>("");
+  const [linesLoading, setLinesLoading] = useState(true);
 
-  // Line & Quote Data
-  const [isLoading, setIsLoading] = useState(true);
-  const [typeOptions, setTypeOptions] = useState<SimTypeOption | null>(null);
-  const [quote, setQuote] = useState<TypeChangeQuote | null>(null);
+  // ── Options / request data ──
+  const [options, setOptions] = useState<SimTypeOptions | null>(null);
+  const [optionsLoading, setOptionsLoading] = useState(false);
+  const [optionsError, setOptionsError] = useState<SimChangeError | null>(null);
+  const [activeCase, setActiveCase] = useState<SimChangeCase | null>(null);
+  const [pastCases, setPastCases] = useState<SimChangeCase[]>([]);
 
-  // Pre-flight checks
-  const [deviceConfirmedUnlocked, setDeviceConfirmedUnlocked] = useState(false);
-  const [wifiConfirmed, setWifiConfirmed] = useState(false);
+  // ── Request form ──
+  const [device, setDevice] = useState<DeviceAnswers>({});
+  const [address, setAddress] = useState<DeliveryAddress>({
+    line1: "",
+    line2: "",
+    town: "",
+    county: "",
+    postcode: "",
+    country: "GB",
+  });
+  const [quote, setQuote] = useState<SimChangeQuote | null>(null);
+  const [consent, setConsent] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [formError, setFormError] = useState<SimChangeError | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const idemRef = useRef<{ key: string; sig: string } | null>(null);
 
-  // Physical delivery address (if switching to physical SIM)
-  const [addressLine1, setAddressLine1] = useState("");
-  const [addressLine2, setAddressLine2] = useState("");
-  const [addressCity, setAddressCity] = useState("");
-  const [addressPostcode, setAddressPostcode] = useState("");
+  // ── Action panels ──
+  const [panel, setPanel] = useState<Panel>(null);
+  const [iccidInput, setIccidInput] = useState("");
+  const [reportNote, setReportNote] = useState("");
+  const [actionError, setActionError] = useState<SimChangeError | null>(null);
 
-  // Step 2: Verification State
-  const [verificationCode, setVerificationCode] = useState("");
-  const [isVerifying, setIsVerifying] = useState(false);
-  const [verificationError, setVerificationError] = useState("");
-
-  // Step 3: Terms & Submission
-  const [confirmSwitchTerms, setConfirmSwitchTerms] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-
-  // Step 4: Outcome & Case Tracker
-  const [createdCase, setCreatedCase] = useState<TypeChangeCaseStatus | null>(null);
-  const [copiedLpa, setCopiedLpa] = useState(false);
-
-  // Toast
-  const [toast, setToast] = useState<{ msg: string; type: "success" | "info" } | null>(null);
-  const showToast = (msg: string, type: "success" | "info" = "success") => {
-    setToast({ msg, type });
+  // ── Toast ──
+  const [toast, setToast] = useState<string | null>(null);
+  const showToast = (msg: string) => {
+    setToast(msg);
     setTimeout(() => setToast(null), 3500);
   };
-
-  // Load line info & user profile
-  useEffect(() => {
-    const rawUser = typeof window !== "undefined" ? localStorage.getItem("zoiko_user") : null;
-    if (rawUser) {
-      try {
-        const u = JSON.parse(rawUser);
-        if (u.first_name || u.username) {
-          setUserName(`${u.first_name || u.username} ${u.last_name || ""}`.trim());
-        }
-      } catch {}
-    }
-
-    const lineParam = searchParams?.get("line") || "";
-    fetchSimTypeOptions(lineParam).then((options) => {
-      setTypeOptions(options);
-      setAddressLine1(options.deliveryAddress.line1);
-      setAddressLine2(options.deliveryAddress.line2 || "");
-      setAddressCity(options.deliveryAddress.city);
-      setAddressPostcode(options.deliveryAddress.postcode);
-
-      fetchTypeChangeQuote(options.lineId, options.eligibleTargetType).then((q) => {
-        setQuote(q);
-        setIsLoading(false);
-      });
-    });
-  }, [searchParams]);
 
   const handleLogout = () => {
     localStorage.removeItem("zoiko_token");
@@ -132,766 +139,905 @@ export default function ChangeSimTypePage() {
     router.push("/login");
   };
 
-  // Step 1: Proceed to Identity Check
-  const handleProceedToVerify = () => {
-    if (!typeOptions) return;
-    if (typeOptions.eligibleTargetType === "esim") {
-      if (!deviceConfirmedUnlocked || !wifiConfirmed) {
-        showToast("Please confirm device compatibility and Wi-Fi readiness.", "info");
-        return;
-      }
-    } else {
-      if (!addressLine1.trim() || !addressCity.trim() || !addressPostcode.trim()) {
-        showToast("Please provide a valid UK delivery address.", "info");
-        return;
-      }
-    }
-    setCurrentStep(2);
-  };
-
-  // Step 2: Handle Verify
-  const handleVerifyIdentity = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!verificationCode || verificationCode.trim().length < 4) {
-      setVerificationError("Please enter the 6-digit verification code sent to your email.");
-      return;
-    }
-    setVerificationError("");
-    setIsVerifying(true);
-
-    setTimeout(() => {
-      setIsVerifying(false);
-      showToast("Identity verified successfully.", "success");
-      setCurrentStep(3);
-    }, 600);
-  };
-
-  // Step 3: Submit SIM Type Change Order
-  const handleConfirmSwitch = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!typeOptions) return;
-    if (!confirmSwitchTerms) {
-      showToast("Please confirm that you accept the service switchover terms.", "info");
-      return;
-    }
-
-    setIsSubmitting(true);
+  // ── Load user name + lines ──
+  useEffect(() => {
     try {
-      const payload = {
-        lineId: typeOptions.lineId,
-        targetType: typeOptions.eligibleTargetType,
-        deviceConfirmedUnlocked,
-        deliveryAddress: {
-          line1: addressLine1,
-          line2: addressLine2,
-          city: addressCity,
-          postcode: addressPostcode,
-        },
-        verificationMethod: "email_otp" as const,
-        verificationCode,
-        idempotencyKey: `ZM-TYPE-${Date.now()}`,
-      };
+      const raw = localStorage.getItem("zoiko_user");
+      if (raw) {
+        const u = JSON.parse(raw);
+        if (u.first_name || u.username) {
+          setUserName(`${u.first_name || u.username} ${u.last_name || ""}`.trim());
+        }
+      }
+    } catch {}
 
-      const res = await submitTypeChangeOrder(typeOptions.lineId, payload);
-      setCreatedCase(res);
-      setCurrentStep(4);
-      showToast(
-        typeOptions.eligibleTargetType === "esim"
-          ? "eSIM profile provisioned successfully!"
-          : "Replacement physical SIM ordered!",
-        "success"
-      );
-    } catch {
-      showToast("Failed to process SIM type change. Please try again or contact support.", "info");
+    (async () => {
+      try {
+        const data = await getLines();
+        const l = Array.isArray(data?.lines) ? data.lines : [];
+        setLines(l);
+        const param = searchParams?.get("line") || "";
+        const pick =
+          l.find((x) => x.id === param) || l.find((x) => x.status === "active") || l[0];
+        setLineId(pick?.id || "");
+      } catch {
+        setLines([]);
+      } finally {
+        setLinesLoading(false);
+      }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const resetForm = () => {
+    setDevice({});
+    setQuote(null);
+    setConsent(false);
+    setFormError(null);
+    setFieldErrors({});
+    setPanel(null);
+    setActionError(null);
+    idemRef.current = null;
+  };
+
+  // ── Load options (+ open case) whenever the line changes ──
+  const loadOptions = useCallback(async (id: string) => {
+    if (!id) return;
+    setOptionsLoading(true);
+    setOptionsError(null);
+    setActiveCase(null);
+    resetForm();
+    try {
+      const opts = await getSimTypeOptions(id);
+      setOptions(opts);
+      if (opts.open_case_id) {
+        try {
+          setActiveCase(await getRequest(opts.open_case_id));
+        } catch {}
+      }
+    } catch (e) {
+      setOptions(null);
+      setOptionsError(e instanceof SimChangeError ? e : null);
     } finally {
-      setIsSubmitting(false);
+      setOptionsLoading(false);
+    }
+    listRequests()
+      .then((r) => setPastCases(r.slice(0, 20)))
+      .catch(() => setPastCases([]));
+  }, []);
+
+  useEffect(() => {
+    if (lineId) loadOptions(lineId);
+  }, [lineId, loadOptions]);
+
+  // ── Poll the active case (≤ every 30s, only while visible) ──
+  const caseId = activeCase?.case_id;
+  const caseIsTerminal =
+    activeCase && ["CLOSED", "CANCELLED", "FAILED"].includes(activeCase.status);
+  useEffect(() => {
+    if (!caseId || caseIsTerminal) return;
+    const t = setInterval(async () => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      try {
+        setActiveCase(await getRequest(caseId));
+      } catch {}
+    }, POLL_MS);
+    return () => clearInterval(t);
+  }, [caseId, caseIsTerminal]);
+
+  // ── Form helpers ──
+  const target = options?.target || null;
+  const targetType = target?.type;
+
+  const deviceReady =
+    targetType === "esim"
+      ? Boolean(device.device_esim_compatible && device.device_unlocked && device.wifi_available)
+      : targetType === "psim"
+      ? Boolean(device.device_takes_physical_sim)
+      : false;
+
+  const onDeviceChange = (patch: DeviceAnswers) => {
+    setDevice((d) => ({ ...d, ...patch }));
+    setQuote(null);
+    setConsent(false);
+  };
+
+  const onAddressChange = (patch: Partial<DeliveryAddress>) => {
+    setAddress((a) => ({ ...a, ...patch }));
+    setFieldErrors({});
+  };
+
+  const handleError = (e: unknown, setter: (e: SimChangeError) => void) => {
+    if (e instanceof SimChangeError) setter(e);
+    else setter(new SimChangeError(0, "ERROR", "Something went wrong. Please try again."));
+  };
+
+  const handleGetQuote = async () => {
+    if (!options || !targetType || !deviceReady) return;
+    setBusy("quote");
+    setFormError(null);
+    try {
+      const deviceBody: DeviceAnswers =
+        targetType === "esim"
+          ? { device_esim_compatible: true, device_unlocked: true, wifi_available: true }
+          : { device_takes_physical_sim: true };
+      setQuote(await postQuote(options.line_id, targetType, deviceBody));
+    } catch (e) {
+      handleError(e, setFormError);
+    } finally {
+      setBusy(null);
     }
   };
 
-  const handleCopyLpa = () => {
-    if (createdCase?.esimActivationCode) {
-      navigator.clipboard.writeText(createdCase.esimActivationCode);
-      setCopiedLpa(true);
-      showToast("eSIM activation code copied to clipboard", "success");
-      setTimeout(() => setCopiedLpa(false), 3000);
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!options || !targetType || !quote || !consent) return;
+
+    const deviceBody: DeviceAnswers =
+      targetType === "esim"
+        ? { device_esim_compatible: true, device_unlocked: true, wifi_available: true }
+        : { device_takes_physical_sim: true };
+
+    const body = {
+      target_type: targetType,
+      device: deviceBody,
+      quote: { quote_hash: quote.quote_hash, expires_at: quote.expires_at },
+      consent: { accepted: true as const, wording_version: quote.consent_wording_version },
+      ...(targetType === "psim" ? { delivery_address: address } : {}),
+    };
+
+    // One key per form session; a changed form gets a new key (retries reuse it).
+    const sig = JSON.stringify(body);
+    if (!idemRef.current || idemRef.current.sig !== sig) {
+      idemRef.current = { key: newIdempotencyKey(), sig };
+    }
+
+    setBusy("create");
+    setFormError(null);
+    setFieldErrors({});
+    try {
+      const created = await createRequest(options.line_id, body, idemRef.current.key);
+      setActiveCase(created);
+      listRequests()
+        .then((r) => setPastCases(r.slice(0, 20)))
+        .catch(() => {});
+    } catch (err) {
+      if (err instanceof SimChangeError) {
+        if (err.code === "INVALID_ADDRESS" && err.errors) setFieldErrors(err.errors);
+        if (err.code === "QUOTE_EXPIRED" || err.code === "QUOTE_CHANGED" || err.code === "CONSENT_OUTDATED") {
+          setQuote(null);
+          setConsent(false);
+        }
+        if (err.code === "IDEMPOTENCY_KEY_REUSED") idemRef.current = null;
+        setFormError(err);
+      } else {
+        handleError(err, setFormError);
+      }
+    } finally {
+      setBusy(null);
     }
   };
 
-  const isSwitchingToEsim = typeOptions?.eligibleTargetType === "esim";
+  // ── Case actions ──
+  const runAction = async (name: string, fn: () => Promise<SimChangeCase>, okMsg?: string) => {
+    setBusy(name);
+    setActionError(null);
+    try {
+      const updated = await fn();
+      setActiveCase(updated);
+      setPanel(null);
+      setIccidInput("");
+      setReportNote("");
+      if (okMsg) showToast(okMsg);
+    } catch (e) {
+      if (e instanceof SimChangeError && e.code === "CASE_CHANGED" && activeCase) {
+        try {
+          setActiveCase(await getRequest(activeCase.case_id));
+        } catch {}
+      }
+      handleError(e, setActionError);
+    } finally {
+      setBusy(null);
+    }
+  };
 
+  const refreshCase = async () => {
+    if (!activeCase) return;
+    setBusy("refresh");
+    try {
+      setActiveCase(await getRequest(activeCase.case_id));
+    } catch (e) {
+      handleError(e, setActionError);
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const allowed = (a: string) => Boolean(activeCase?.allowed_actions?.includes(a as never));
+  const currentLine = lines.find((l) => l.id === lineId) || null;
+
+  // ───────────────────────── UI pieces ─────────────────────────
+  const ErrorBox = ({ err }: { err: SimChangeError | null }) =>
+    err ? (
+      <div role="alert" className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 leading-5">
+        <p className="font-semibold">{err.message}</p>
+        {err.correlationId && (
+          <p className="mt-0.5 text-red-700/80">Reference: {err.correlationId}</p>
+        )}
+        {err.status === 503 && <p className="mt-0.5">Please try again later.</p>}
+      </div>
+    ) : null;
+
+  const card =
+    "p-5 sm:p-6 bg-white rounded-[20px] border border-[#E5E8EF] shadow-[0px_2px_8px_0px_rgba(18,27,52,0.03)]";
+  const btnPrimary =
+    "px-4 py-2.5 rounded-xl bg-[#E01C5B] hover:bg-[#c8164f] text-white text-xs font-bold transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-1.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0D1935]";
+  const btnGhost =
+    "px-4 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-[#0D1935] text-xs font-semibold transition cursor-pointer disabled:opacity-50 inline-flex items-center justify-center gap-1.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0D1935]";
+  const inputCls =
+    "w-full px-3 py-2 rounded-xl border border-slate-200 text-sm text-[#0D1935] focus:outline-none focus:border-[#E01C5B]";
+
+  // ── Tracker ──
+  const renderTracker = (c: SimChangeCase) => {
+    const step = trackerStep(c.status);
+    const offTrack = OFF_TRACK_STATUSES.has(c.status);
+    return (
+      <div className={card}>
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div>
+            <h2 className="text-lg font-bold text-[#0D1935]">
+              {c.to_type === "esim" ? "Change to eSIM" : "Change to physical SIM"}
+            </h2>
+            <p className="text-xs text-[#5E6E8C]">{c.msisdn_masked}</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-800 border border-slate-200">
+              {c.status_label}
+            </span>
+            <button
+              type="button"
+              onClick={refreshCase}
+              disabled={busy === "refresh"}
+              className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 cursor-pointer"
+              title="Refresh status"
+              aria-label="Refresh status"
+            >
+              <RefreshCw className={`w-4 h-4 ${busy === "refresh" ? "animate-spin" : ""}`} />
+            </button>
+          </div>
+        </div>
+
+        {/* Backend message = status text. Polite live region for screen readers. */}
+        <p
+          aria-live="polite"
+          className="mt-3 p-3.5 rounded-xl bg-[#F6F7FA] border border-[#ECEFF5] text-sm text-[#0D1935] leading-5"
+        >
+          {c.message}
+        </p>
+
+        <p className="mt-2 text-xs text-[#5E6E8C]">
+          {c.action_owner === "customer" ? "Waiting for you" : "We're working on it"}
+        </p>
+
+        {/* Steps — text always, never colour alone */}
+        {!offTrack && (
+          <ol className="mt-4 grid grid-cols-1 sm:grid-cols-5 gap-2">
+            {TRACKER_STEPS.map((label, i) => {
+              const done = step !== null && i < step;
+              const current = step === i;
+              return (
+                <li
+                  key={label}
+                  aria-current={current ? "step" : undefined}
+                  className={`p-2.5 rounded-xl border text-[11px] font-semibold leading-4 ${
+                    current
+                      ? "border-[#E01C5B] bg-[#FAF1F4] text-[#B9154B]"
+                      : done
+                      ? "border-[#A6F4C5] bg-[#E8F6EE] text-[#15803D]"
+                      : "border-slate-200 text-slate-500"
+                  }`}
+                >
+                  <span className="block">
+                    {i + 1}. {label}
+                  </span>
+                  <span className="block font-normal">
+                    {current ? "In progress" : done ? "Completed" : "Not started"}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+
+        {offTrack && (
+          <div className="mt-4 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2 leading-5">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-semibold">{c.status_label}</p>
+              {c.status === "RECONCILIATION_REQUIRED" && (
+                <p>Please don&apos;t submit another request.</p>
+              )}
+              <Link href={SUPPORT_HREF} className="underline font-semibold">
+                Contact support
+              </Link>
+            </div>
+          </div>
+        )}
+
+        {/* Physical SIM sub-steps */}
+        {c.to_type === "psim" && (
+          <div className="mt-4 p-3.5 rounded-xl border border-slate-200 text-xs text-[#3B4A68] leading-5">
+            <div className="flex items-center gap-2 font-bold text-[#0D1935]">
+              <Truck className="w-4 h-4 text-[#E01C5B]" /> Your new SIM
+            </div>
+            <p className="mt-1">
+              {c.physical_fulfilment
+                ? PHYSICAL_SUBSTEP[c.physical_fulfilment] || c.physical_fulfilment
+                : "Preparing"}
+            </p>
+            {c.delivery && (c.delivery.carrier || c.delivery.tracking_reference) && (
+              <p className="mt-0.5">
+                {c.delivery.carrier && <>Carrier: {c.delivery.carrier}. </>}
+                {c.delivery.tracking_reference && <>Tracking: {c.delivery.tracking_reference}</>}
+              </p>
+            )}
+            {c.new_sim_last4 && <p className="mt-0.5">New SIM ends in {c.new_sim_last4}</p>}
+          </div>
+        )}
+
+        {/* eSIM sub-steps */}
+        {c.to_type === "esim" && c.esim_fulfilment && (
+          <div className="mt-4 p-3.5 rounded-xl border border-slate-200 text-xs text-[#3B4A68] leading-5">
+            <div className="flex items-center gap-2 font-bold text-[#0D1935]">
+              <Smartphone className="w-4 h-4 text-[#E01C5B]" /> Your eSIM
+            </div>
+            <p className="mt-1">{ESIM_SUBSTEP[c.esim_fulfilment] || c.esim_fulfilment}</p>
+          </div>
+        )}
+
+        {/* Charge text only — never an amount */}
+        {c.charge?.message && (
+          <p className="mt-3 text-xs text-[#5E6E8C]">{c.charge.message}</p>
+        )}
+
+        {/* ── Buttons straight from allowed_actions ── */}
+        <div className="mt-4 flex flex-wrap gap-2">
+          {allowed("confirm") && (
+            <button type="button" className={btnPrimary} onClick={() => { setPanel("confirm"); setActionError(null); }}>
+              Confirm request
+            </button>
+          )}
+          {allowed("confirm_receipt") && (
+            <button type="button" className={btnPrimary} onClick={() => { setPanel("receipt"); setActionError(null); }}>
+              I&apos;ve received my new SIM
+            </button>
+          )}
+          {allowed("esim_setup") && (
+            <Link
+              href={`/dashboard/sim-and-esim/change-type/${encodeURIComponent(c.case_id)}/esim-setup`}
+              className={btnPrimary}
+            >
+              Set up your eSIM
+            </Link>
+          )}
+          {allowed("report_installed") && (
+            <button
+              type="button"
+              className={btnPrimary}
+              disabled={busy === "installed"}
+              onClick={() => runAction("installed", () => reportInstalled(c.case_id))}
+            >
+              {busy === "installed" && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              I&apos;ve installed my eSIM
+            </button>
+          )}
+          {allowed("cancel") && (
+            <button type="button" className={btnGhost} onClick={() => { setPanel("cancel"); setActionError(null); }}>
+              Cancel request
+            </button>
+          )}
+          {allowed("report_unauthorised") && (
+            <button type="button" className={btnGhost} onClick={() => { setPanel("report"); setActionError(null); }}>
+              This wasn&apos;t me
+            </button>
+          )}
+        </div>
+
+        {c.status === "SERVICE_READY" || c.status === "CLOSED" ? null : (
+          <p className="mt-3 text-[11px] text-[#5E6E8C] flex items-start gap-1.5">
+            <Headphones className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+            <span>
+              Phone or SIM lost or stolen?{" "}
+              <Link href={SUPPORT_HREF} className="underline font-semibold">
+                Contact security support
+              </Link>
+              . We can&apos;t block a SIM online yet.
+            </span>
+          </p>
+        )}
+
+        {/* ── Action panels ── */}
+        {panel === "confirm" && (
+          <div className="mt-4 p-4 rounded-2xl bg-[#F6F7FA] border border-[#ECEFF5] space-y-3">
+            <p className="text-xs text-[#0D1935] font-semibold">{c.charge?.message}</p>
+            {c.quote?.requirements?.length ? (
+              <ul className="list-disc list-inside text-xs text-[#3B4A68] space-y-0.5">
+                {c.quote.requirements.map((r) => (
+                  <li key={r}>{r}</li>
+                ))}
+              </ul>
+            ) : null}
+            <ErrorBox err={actionError} />
+            {actionError?.code === "QUOTE_EXPIRED" && (
+              <Link href={SUPPORT_HREF} className="text-xs underline font-semibold">
+                Contact support to refresh your quote
+              </Link>
+            )}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                className={btnPrimary}
+                disabled={!c.quote || busy === "confirm"}
+                onClick={() => c.quote && runAction("confirm", () => confirmRequest(c.case_id, c.quote!.quote_hash))}
+              >
+                {busy === "confirm" && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                Confirm request
+              </button>
+              <button type="button" className={btnGhost} onClick={() => setPanel(null)}>
+                Back
+              </button>
+            </div>
+          </div>
+        )}
+
+        {panel === "cancel" && (
+          <div className="mt-4 p-4 rounded-2xl bg-[#F6F7FA] border border-[#ECEFF5] space-y-3">
+            <p className="text-xs text-[#0D1935]">Cancel this request? Your current SIM stays as it is.</p>
+            <ErrorBox err={actionError} />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                className={btnPrimary}
+                disabled={busy === "cancel"}
+                onClick={() => runAction("cancel", () => cancelRequest(c.case_id, c.version))}
+              >
+                {busy === "cancel" && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                Yes, cancel request
+              </button>
+              <button type="button" className={btnGhost} onClick={() => setPanel(null)}>
+                Keep request
+              </button>
+            </div>
+          </div>
+        )}
+
+        {panel === "receipt" && (
+          <form
+            className="mt-4 p-4 rounded-2xl bg-[#F6F7FA] border border-[#ECEFF5] space-y-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              const val = iccidInput;
+              setIccidInput(""); // never keep the full ICCID after submitting
+              runAction("receipt", () => confirmReceipt(c.case_id, val));
+            }}
+          >
+            <label htmlFor="iccid" className="block text-xs font-semibold text-[#0D1935]">
+              Enter the full SIM number printed on your new card
+            </label>
+            <input
+              id="iccid"
+              inputMode="numeric"
+              autoComplete="off"
+              value={iccidInput}
+              onChange={(e) => setIccidInput(e.target.value)}
+              placeholder="8944 1234 5678 9012 3456"
+              className={inputCls}
+            />
+            <ErrorBox err={actionError} />
+            {actionError?.code === "RECEIPT_ATTEMPTS_EXCEEDED" && (
+              <Link href={SUPPORT_HREF} className="text-xs underline font-semibold">
+                Please contact support
+              </Link>
+            )}
+            <div className="flex gap-2">
+              <button type="submit" className={btnPrimary} disabled={!iccidInput.trim() || busy === "receipt"}>
+                {busy === "receipt" && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                Confirm I have it
+              </button>
+              <button type="button" className={btnGhost} onClick={() => { setPanel(null); setIccidInput(""); }}>
+                Back
+              </button>
+            </div>
+          </form>
+        )}
+
+        {panel === "report" && (
+          <div className="mt-4 p-4 rounded-2xl bg-[#F6F7FA] border border-[#ECEFF5] space-y-3">
+            <label htmlFor="rnote" className="block text-xs font-semibold text-[#0D1935]">
+              Didn&apos;t ask for this? Tell us and we&apos;ll pause it to protect your number.
+            </label>
+            <textarea
+              id="rnote"
+              rows={3}
+              maxLength={1000}
+              value={reportNote}
+              onChange={(e) => setReportNote(e.target.value)}
+              placeholder="Optional details"
+              className={inputCls}
+            />
+            <ErrorBox err={actionError} />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                className={btnPrimary}
+                disabled={busy === "report"}
+                onClick={() => runAction("report", () => reportUnauthorised(c.case_id, reportNote.trim() || undefined))}
+              >
+                {busy === "report" && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                Report this
+              </button>
+              <button type="button" className={btnGhost} onClick={() => setPanel(null)}>
+                Back
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Held request: show security support contact on the same screen */}
+        {c.status === "HOLD_FRAUD" && (
+          <p className="mt-3 text-xs text-[#3B4A68]">
+            Security support:{" "}
+            <Link href={SUPPORT_HREF} className="underline font-semibold">
+              contact our security support team
+            </Link>
+            .
+          </p>
+        )}
+
+        {caseIsTerminal && (
+          <div className="mt-4">
+            <button type="button" className={btnGhost} onClick={() => lineId && loadOptions(lineId)}>
+              Back to options
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  // ── Request form (no open case) ──
+  const renderForm = () => {
+    if (!options) return null;
+
+    if (!options.available || !target) {
+      return (
+        <div className={card}>
+          <h2 className="text-lg font-bold text-[#0D1935]">Change SIM type isn&apos;t available right now</h2>
+          <ul className="mt-3 space-y-2">
+            {options.blocked_reasons.map((r) => (
+              <li key={r.code} className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 leading-5">
+                {r.message}
+              </li>
+            ))}
+          </ul>
+          {options.open_case_id && (
+            <button
+              type="button"
+              className={`${btnPrimary} mt-3`}
+              onClick={async () => {
+                try {
+                  setActiveCase(await getRequest(options.open_case_id!));
+                } catch (e) {
+                  handleError(e, setFormError);
+                }
+              }}
+            >
+              View your open request
+            </button>
+          )}
+          <div className="mt-3">
+            <Link href={SUPPORT_HREF} className="text-xs underline font-semibold text-[#B9154B]">
+              Contact support
+            </Link>
+          </div>
+        </div>
+      );
+    }
+
+    const isEsim = target.type === "esim";
+    return (
+      <form onSubmit={handleCreate} className={`${card} space-y-5`}>
+        <div>
+          <h2 className="text-lg font-bold text-[#0D1935]">{target.label}</h2>
+          <p className="mt-1 text-xs text-[#5E6E8C] leading-5">{target.message}</p>
+        </div>
+
+        {!options.replacement_stock_available && (
+          <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2">
+            <Info className="w-4 h-4 shrink-0 mt-0.5" />
+            Replacement SIMs are limited right now; our team will contact you.
+          </div>
+        )}
+
+        {/* Device questions — always asked, never pre-ticked */}
+        <fieldset className="space-y-2">
+          <legend className="text-xs font-bold text-[#0D1935] uppercase tracking-wider mb-1">
+            About your phone
+          </legend>
+          {isEsim ? (
+            <>
+              <Check label="My phone supports eSIM" checked={!!device.device_esim_compatible} onChange={(v) => onDeviceChange({ device_esim_compatible: v })} />
+              <Check label="My phone is unlocked" checked={!!device.device_unlocked} onChange={(v) => onDeviceChange({ device_unlocked: v })} />
+              <Check label="I have Wi-Fi available" checked={!!device.wifi_available} onChange={(v) => onDeviceChange({ wifi_available: v })} />
+            </>
+          ) : (
+            <Check label="My phone takes a physical SIM" checked={!!device.device_takes_physical_sim} onChange={(v) => onDeviceChange({ device_takes_physical_sim: v })} />
+          )}
+        </fieldset>
+
+        {/* UK delivery address — physical SIM only */}
+        {!isEsim && (
+          <fieldset className="space-y-3">
+            <legend className="text-xs font-bold text-[#0D1935] uppercase tracking-wider mb-1">
+              UK delivery address
+            </legend>
+            <p className="text-[11px] text-[#5E6E8C]">
+              We only deliver to UK addresses. A new address gets an extra security check, so it may take longer.
+            </p>
+            {(
+              [
+                ["line1", "Address line 1"],
+                ["line2", "Address line 2 (optional)"],
+                ["town", "Town / city"],
+                ["county", "County (optional)"],
+                ["postcode", "Postcode"],
+              ] as const
+            ).map(([k, label]) => (
+              <div key={k}>
+                <label htmlFor={`addr-${k}`} className="block text-xs font-semibold text-[#0D1935] mb-1">
+                  {label}
+                </label>
+                <input
+                  id={`addr-${k}`}
+                  value={address[k]}
+                  onChange={(e) => onAddressChange({ [k]: e.target.value })}
+                  aria-invalid={fieldErrors[k] ? true : undefined}
+                  className={inputCls}
+                />
+                {fieldErrors[k] && (
+                  <p role="alert" className="mt-1 text-xs text-red-700">{fieldErrors[k]}</p>
+                )}
+              </div>
+            ))}
+          </fieldset>
+        )}
+
+        {/* Quote */}
+        {!quote ? (
+          <div>
+            <button
+              type="button"
+              className={btnPrimary}
+              disabled={!deviceReady || busy === "quote"}
+              onClick={handleGetQuote}
+            >
+              {busy === "quote" && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              Continue
+            </button>
+            {!deviceReady && (
+              <p className="mt-2 text-[11px] text-[#5E6E8C]">Please answer the questions above to continue.</p>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="p-4 rounded-2xl bg-[#F6F7FA] border border-[#ECEFF5] space-y-2">
+              <p className="text-xs font-semibold text-[#0D1935]">{quote.charge.message}</p>
+              {quote.requirements.length > 0 && (
+                <ul className="list-disc list-inside text-xs text-[#3B4A68] space-y-0.5">
+                  {quote.requirements.map((r) => (
+                    <li key={r}>{r}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <label className="flex items-start gap-2.5 text-xs text-[#0D1935] leading-5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={consent}
+                onChange={(e) => setConsent(e.target.checked)}
+                className="mt-1 w-4 h-4 accent-[#E01C5B]"
+              />
+              <span>{CONSENT_TEXT}</span>
+            </label>
+
+            <button type="submit" className={btnPrimary} disabled={!consent || busy === "create"}>
+              {busy === "create" && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              {target.label}
+            </button>
+          </div>
+        )}
+
+        <ErrorBox err={formError} />
+        {formError?.code === "REQUEST_IN_PROGRESS" && (
+          <button type="button" className={btnGhost} onClick={() => lineId && loadOptions(lineId)}>
+            Check my requests
+          </button>
+        )}
+      </form>
+    );
+  };
+
+  // ───────────────────────── Page ─────────────────────────
   return (
     <div className="min-h-screen bg-[#F0F2F6] font-sans text-[#0D1935] p-2.5 sm:p-4 lg:p-5 w-full">
-      {/* Toast Notification */}
       {toast && (
-        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-3 bg-[#0D1935] text-white px-5 py-3.5 rounded-2xl shadow-xl border border-slate-700 animate-in fade-in slide-in-from-bottom-4">
+        <div role="status" className="fixed bottom-6 right-6 z-50 flex items-center gap-3 bg-[#0D1935] text-white px-5 py-3.5 rounded-2xl shadow-xl border border-slate-700">
           <CheckCircle2 className="w-4 h-4 text-[#1E8E5A] shrink-0" />
-          <span className="text-sm font-medium">{toast.msg}</span>
+          <span className="text-sm font-medium">{toast}</span>
         </div>
       )}
 
-      {/* Main Container Layout */}
       <div className="w-full flex flex-col lg:flex-row gap-5 items-start">
-        {/* Sticky Left Sidebar */}
         <div className="w-full lg:w-auto lg:sticky lg:top-5 shrink-0 z-30">
           <DashboardSidebar
             activeTab={sidebarTab}
             setActiveTab={setSidebarTab}
-            numbersCount={1}
+            numbersCount={lines.length}
             collapsed={sidebarCollapsed}
             setCollapsed={setSidebarCollapsed}
             onOpenComparePlans={() => setComparePlansOpen(true)}
             onOpenBoosterModal={() => setBoosterOpen(true)}
             onOpenAddNumber={() => router.push("/dashboard/my-mobile-numbers")}
-            planName={typeOptions?.planName || "Zoiko 20GB Unlimited Monthly"}
-            renewDate="12 Nov 2026"
+            planName={currentLine?.plan?.name || options?.plan?.name}
           />
         </div>
 
-        {/* Main Content Area */}
         <div className="flex-1 w-full min-w-0 flex flex-col gap-4">
           <DashboardTopNav
             userName={userName}
             userRole={userRole}
             searchQuery={navSearch}
             setSearchQuery={setNavSearch}
-            unreadNotifications={unreadNotifications}
-            onClearNotifications={() => setUnreadNotifications(0)}
+            unreadNotifications={0}
+            onClearNotifications={() => {}}
             onLogout={handleLogout}
             isDemo={false}
             hideDemoBadgeInHeader={true}
             customTitle="Change SIM type"
-            customSubtitle="Convert between Physical SIM and eSIM without changing your number or plan."
+            customSubtitle="Move between a physical SIM and an eSIM. Your number and plan stay the same."
           />
 
-          {/* Breadcrumbs & Navigation Bar */}
           <div className="flex items-center justify-between gap-3 flex-wrap">
-            <nav className="flex items-center gap-2 text-xs font-medium text-slate-500">
-              <Link href="/dashboard" className="hover:text-[#0D1935] transition">
-                Dashboard
-              </Link>
+            <nav className="flex items-center gap-2 text-xs font-medium text-slate-500" aria-label="Breadcrumb">
+              <Link href="/dashboard" className="hover:text-[#0D1935] transition">Dashboard</Link>
               <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
-              <Link href="/dashboard/sim-and-esim" className="hover:text-[#0D1935] transition">
-                SIM &amp; eSIM
-              </Link>
+              <Link href="/dashboard/sim-and-esim" className="hover:text-[#0D1935] transition">SIM &amp; eSIM</Link>
               <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
               <span className="text-[#0D1935] font-semibold">Change SIM type</span>
             </nav>
-
-            <Link
-              href="/dashboard/sim-and-esim"
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-[#E01C5B] hover:underline"
-            >
+            <Link href="/dashboard/sim-and-esim" className="inline-flex items-center gap-1.5 text-xs font-bold text-[#E01C5B] hover:underline">
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Back to SIM &amp; eSIM</span>
             </Link>
           </div>
 
-          {/* Stepper Progress Bar */}
-          <div className="p-4 bg-white rounded-2xl border border-[#E5E8EF] shadow-2xs">
-            <div className="grid grid-cols-4 gap-2">
-              {[
-                { step: 1, label: "1. Select Direction" },
-                { step: 2, label: "2. Verify Identity" },
-                { step: 3, label: "3. Confirm Switch" },
-                { step: 4, label: "4. Provision & Track" },
-              ].map((s) => {
-                const isCurrent = currentStep === s.step;
-                const isDone = currentStep > s.step;
-                return (
-                  <div key={s.step} className="flex flex-col gap-1.5">
-                    <div className="h-1.5 rounded-full overflow-hidden bg-slate-100">
-                      <div
-                        className={`h-full transition-all duration-300 ${
-                          isDone
-                            ? "bg-[#1E8E5A]"
-                            : isCurrent
-                            ? "bg-[#E01C5B]"
-                            : "bg-transparent"
-                        }`}
-                        style={{ width: isDone || isCurrent ? "100%" : "0%" }}
-                      />
-                    </div>
-                    <span
-                      className={`text-[11px] font-semibold truncate ${
-                        isCurrent
-                          ? "text-[#E01C5B]"
-                          : isDone
-                          ? "text-[#1E8E5A]"
-                          : "text-slate-400"
-                      }`}
-                    >
-                      {s.label}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Context Card: Active Line & Exact CT-05 Reassurance Copy */}
-          <div className="p-4 sm:p-5 bg-white rounded-2xl border border-[#E5E8EF] shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5">
-              <div className="w-12 h-12 rounded-2xl bg-[#FAF1F4] text-[#E01C5B] flex items-center justify-center shrink-0">
-                {typeOptions?.currentSimType === "esim" ? (
-                  <Cpu className="w-6 h-6" />
-                ) : (
-                  <Smartphone className="w-6 h-6" />
-                )}
-              </div>
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h3 className="text-base sm:text-lg font-bold text-[#0D1935]">
-                    {typeOptions?.msisdn || "07888 849 201"}
-                  </h3>
-                  <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700 border border-slate-200">
-                    Current: {typeOptions?.currentSimType === "esim" ? "eSIM Profile" : "Physical SIM Card"}
-                  </span>
-                  <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                    <span>Active line</span>
-                  </span>
-                </div>
-                <p className="text-xs text-slate-500 mt-1">
-                  Plan: {typeOptions?.planName || "Zoiko 20GB Unlimited Monthly"} · Keep existing number
-                </p>
-              </div>
-            </div>
-
-            {/* CT-05 Section 06 Exact Copy Header Banner */}
-            <div className="p-3 bg-pink-50/50 rounded-xl border border-pink-200 flex items-start gap-2 max-w-sm">
-              <ShieldCheck className="w-4 h-4 text-[#E01C5B] shrink-0 mt-0.5" />
-              <p className="text-xs text-[#0D1935] leading-4 font-medium">
-                <strong>Change your SIM type without changing your number or plan.</strong> Your
-                allowances, contract, and monthly bill limit stay identical.
-              </p>
-            </div>
-          </div>
-
-          {/* ════════════════════════════════════════════════════════════════════════ */}
-          {/* STEP 1: DIRECTION & ELIGIBILITY CHECK */}
-          {/* ════════════════════════════════════════════════════════════════════════ */}
-          {currentStep === 1 && (
-            <div className="p-5 sm:p-6 bg-white rounded-2xl border border-[#E5E8EF] shadow-2xs flex flex-col gap-5">
-              <div>
-                <h2 className="text-lg font-bold text-[#0D1935]">
-                  Select your new SIM technology
-                </h2>
-                <p className="text-xs text-slate-500 mt-1">
-                  We have automatically detected your line and presented the available upgrade path.
-                </p>
-              </div>
-
-              {/* Target Selection Card: Physical -> eSIM OR eSIM -> Physical */}
-              <div className="p-5 rounded-2xl border-2 border-[#E01C5B] bg-pink-50/15 flex flex-col gap-4">
-                <div className="flex items-start justify-between gap-3 flex-wrap">
-                  <div className="flex items-center gap-3">
-                    <div className="w-11 h-11 rounded-xl bg-white text-[#E01C5B] border border-pink-200 flex items-center justify-center shrink-0">
-                      {isSwitchingToEsim ? <Cpu className="w-6 h-6" /> : <Smartphone className="w-6 h-6" />}
-                    </div>
-                    <div>
-                      <div className="text-sm sm:text-base font-bold text-[#0D1935]">
-                        {isSwitchingToEsim ? "Switch to Digital eSIM Profile" : "Switch to Physical SIM Card"}
-                      </div>
-                      <span className="text-xs text-slate-500">
-                        {isSwitchingToEsim
-                          ? "Instantly installed via QR code · No plastic card or postage wait"
-                          : "Traditional nano-SIM card dispatched to your UK postal address"}
-                      </span>
-                    </div>
-                  </div>
-
-                  <span className="px-3 py-1 rounded-full text-xs font-bold bg-[#E01C5B] text-white">
-                    Target Selection
-                  </span>
-                </div>
-
-                {/* Pre-flight Checklist & Requirements */}
-                {isSwitchingToEsim ? (
-                  <div className="flex flex-col gap-3 pt-2 border-t border-pink-100">
-                    <h4 className="text-xs font-bold text-[#0D1935] uppercase tracking-wider">
-                      eSIM Pre-flight Checklist
-                    </h4>
-                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                      <label className="p-3.5 rounded-xl border border-slate-200 bg-white flex items-start gap-2.5 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={deviceConfirmedUnlocked}
-                          onChange={(e) => setDeviceConfirmedUnlocked(e.target.checked)}
-                          className="w-4 h-4 rounded accent-[#E01C5B] mt-0.5 shrink-0"
-                        />
-                        <div className="text-xs">
-                          <div className="font-bold text-[#0D1935]">Compatible, Unlocked Phone</div>
-                          <div className="text-slate-500 text-[11px] mt-0.5 leading-4">
-                            My handset supports eSIM (iPhone XS+, Samsung S20+, Pixel 3+) and is
-                            not locked to another network.
-                          </div>
-                        </div>
-                      </label>
-
-                      <label className="p-3.5 rounded-xl border border-slate-200 bg-white flex items-start gap-2.5 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={wifiConfirmed}
-                          onChange={(e) => setWifiConfirmed(e.target.checked)}
-                          className="w-4 h-4 rounded accent-[#E01C5B] mt-0.5 shrink-0"
-                        />
-                        <div className="text-xs">
-                          <div className="font-bold text-[#0D1935]">Active Wi-Fi Internet</div>
-                          <div className="text-slate-500 text-[11px] mt-0.5 leading-4">
-                            I will have a stable Wi-Fi connection while scanning and downloading
-                            the digital eSIM profile.
-                          </div>
-                        </div>
-                      </label>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex flex-col gap-3 pt-2 border-t border-pink-100">
-                    <h4 className="text-xs font-bold text-[#0D1935] uppercase tracking-wider">
-                      Physical SIM Delivery Address
-                    </h4>
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
-                      <div className="sm:col-span-2 flex flex-col gap-1">
-                        <label className="text-[11px] font-semibold text-slate-600">Address</label>
-                        <input
-                          type="text"
-                          value={addressLine1}
-                          onChange={(e) => setAddressLine1(e.target.value)}
-                          className="p-2 rounded-lg border border-slate-200 bg-white"
-                        />
-                      </div>
-                      <div className="flex flex-col gap-1">
-                        <label className="text-[11px] font-semibold text-slate-600">Postcode</label>
-                        <input
-                          type="text"
-                          value={addressPostcode}
-                          onChange={(e) => setAddressPostcode(e.target.value)}
-                          className="p-2 rounded-lg border border-slate-200 bg-white uppercase"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Next Step Button */}
-              <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
-                <Link
-                  href="/dashboard/sim-and-esim"
-                  className="px-4 py-2.5 rounded-xl text-xs font-semibold text-slate-500 hover:bg-slate-100 transition"
-                >
-                  Cancel
-                </Link>
-                <button
-                  type="button"
-                  onClick={handleProceedToVerify}
-                  className="px-5 py-2.5 rounded-xl bg-[#E01C5B] hover:bg-[#c81750] text-white text-xs font-bold transition flex items-center gap-2 cursor-pointer shadow-xs"
-                >
-                  <span>Continue to security verification</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* ════════════════════════════════════════════════════════════════════════ */}
-          {/* STEP 2: IDENTITY VERIFICATION (STEP-UP 2FA) */}
-          {/* ════════════════════════════════════════════════════════════════════════ */}
-          {currentStep === 2 && (
-            <div className="p-5 sm:p-6 bg-white rounded-2xl border border-[#E5E8EF] shadow-2xs flex flex-col gap-5 max-w-xl mx-auto w-full">
-              <div className="text-center flex flex-col items-center">
-                <div className="w-12 h-12 rounded-2xl bg-pink-50 text-[#E01C5B] flex items-center justify-center mb-3">
-                  <KeyRound className="w-6 h-6" />
-                </div>
-                <h2 className="text-lg font-bold text-[#0D1935]">
-                  Step-Up Security Verification
-                </h2>
-                <p className="text-xs text-slate-500 mt-1 max-w-md">
-                  Changing SIM technology requires proof of identity to protect against digital
-                  hijacking. We have sent a 6-digit code to:{" "}
-                  <strong className="text-[#0D1935] font-semibold">
-                    {typeOptions?.registeredEmail || "customer@zoikomobile.co.uk"}
-                  </strong>
-                </p>
-              </div>
-
-              <form onSubmit={handleVerifyIdentity} className="flex flex-col gap-4">
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-semibold text-[#0D1935] text-center">
-                    Enter 6-digit verification code
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={6}
-                    value={verificationCode}
-                    onChange={(e) => {
-                      setVerificationCode(e.target.value.replace(/\D/g, ""));
-                      if (verificationError) setVerificationError("");
-                    }}
-                    placeholder="123456"
-                    className={`w-48 mx-auto text-center tracking-widest text-xl font-bold py-2.5 px-4 rounded-xl border focus:outline-none transition ${
-                      verificationError
-                        ? "border-red-400 bg-red-50/20 focus:border-red-500"
-                        : "border-slate-200 focus:border-[#E01C5B]"
-                    }`}
-                  />
-                  {verificationError && (
-                    <p className="text-xs text-red-600 text-center font-medium">
-                      {verificationError}
-                    </p>
-                  )}
-                  <p className="text-[11px] text-slate-400 text-center mt-1">
-                    Didn&apos;t receive code? Check spam folder or{" "}
-                    <button
-                      type="button"
-                      onClick={() => showToast("New verification code sent to your email", "info")}
-                      className="text-[#E01C5B] font-semibold hover:underline cursor-pointer"
-                    >
-                      resend code
-                    </button>
-                  </p>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 flex items-start gap-2 text-xs text-slate-500 leading-4">
-                  <Lock className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
-                  <span>
-                    This code verifies your ownership of the line and safeguards your mobile number.
-                  </span>
-                </div>
-
-                <div className="pt-2 flex items-center justify-between border-t border-slate-100">
-                  <button
-                    type="button"
-                    onClick={() => setCurrentStep(1)}
-                    className="px-4 py-2.5 rounded-xl text-xs font-semibold text-slate-500 hover:bg-slate-100 transition cursor-pointer"
-                  >
-                    Back
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isVerifying || verificationCode.length < 4}
-                    className="px-5 py-2.5 rounded-xl bg-[#E01C5B] hover:bg-[#c81750] text-white text-xs font-bold transition disabled:opacity-40 flex items-center gap-2 cursor-pointer"
-                  >
-                    {isVerifying ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>Verifying...</span>
-                      </>
-                    ) : (
-                      <>
-                        <span>Verify &amp; continue</span>
-                        <ArrowRight className="w-4 h-4" />
-                      </>
-                    )}
-                  </button>
-                </div>
-              </form>
-            </div>
-          )}
-
-          {/* ════════════════════════════════════════════════════════════════════════ */}
-          {/* STEP 3: CONFIRM SWITCH & SWITCHOVER WARNING */}
-          {/* ════════════════════════════════════════════════════════════════════════ */}
-          {currentStep === 3 && (
-            <div className="p-5 sm:p-6 bg-white rounded-2xl border border-[#E5E8EF] shadow-2xs flex flex-col gap-5">
-              <div>
-                <h2 className="text-lg font-bold text-[#0D1935]">
-                  Confirm SIM type switch
-                </h2>
-                <p className="text-xs text-slate-500 mt-1">
-                  Please review the migration summary and service interruption notice.
-                </p>
-              </div>
-
-              {/* Order Summary 2-Col Box */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="p-4 rounded-xl bg-[#F6F7FA] border border-[#E5E8EF] flex flex-col gap-3">
-                  <h4 className="text-xs font-bold text-[#0D1935] uppercase tracking-wider">
-                    Migration Summary
-                  </h4>
-                  <div className="flex flex-col gap-2 text-xs">
-                    <div className="flex justify-between py-1 border-b border-slate-200/60">
-                      <span className="text-slate-500">Mobile Number</span>
-                      <span className="font-bold text-[#0D1935]">{typeOptions?.msisdn}</span>
-                    </div>
-                    <div className="flex justify-between py-1 border-b border-slate-200/60">
-                      <span className="text-slate-500">From</span>
-                      <span className="font-semibold text-slate-700">
-                        {typeOptions?.currentSimType === "esim" ? "eSIM Profile" : "Physical SIM Card"}
-                      </span>
-                    </div>
-                    <div className="flex justify-between py-1 border-b border-slate-200/60">
-                      <span className="text-slate-500">To (Target)</span>
-                      <span className="font-bold text-[#E01C5B]">
-                        {isSwitchingToEsim ? "Digital eSIM Profile" : "Physical SIM Card"}
-                      </span>
-                    </div>
-                    <div className="flex justify-between py-1 border-b border-slate-200/60">
-                      <span className="text-slate-500">Conversion Fee</span>
-                      <span className="font-bold text-[#1E8E5A]">£0.00 (Free of charge)</span>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="p-4 rounded-xl bg-[#F6F7FA] border border-[#E5E8EF] flex flex-col gap-3">
-                  <h4 className="text-xs font-bold text-[#0D1935] uppercase tracking-wider">
-                    Fulfilment Method
-                  </h4>
-                  {isSwitchingToEsim ? (
-                    <div className="flex items-start gap-3 text-xs text-slate-600">
-                      <QrCode className="w-8 h-8 text-[#E01C5B] shrink-0" />
-                      <div>
-                        <div className="font-bold text-[#0D1935]">Instant LPA Profile &amp; QR Code</div>
-                        <p className="mt-1 leading-4 text-slate-500">
-                          Your eSIM activation code will be presented on your screen and emailed
-                          to <strong className="text-[#0D1935]">{typeOptions?.registeredEmail}</strong>.
-                        </p>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex items-start gap-3 text-xs text-slate-600">
-                      <Truck className="w-8 h-8 text-[#E01C5B] shrink-0" />
-                      <div>
-                        <div className="font-bold text-[#0D1935]">Royal Mail 1st Class Delivery</div>
-                        <p className="mt-1 leading-4 text-slate-500">
-                          Dispatched to {addressLine1}, {addressCity} ({addressPostcode}).
-                          Expected within 1–2 working days.
-                        </p>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* CT-05 Section 06 Exact Warning Notice */}
-              <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 flex items-start gap-3">
-                <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-                <div className="text-xs text-amber-900 leading-5">
-                  <strong>Service interruption notice:</strong> You may lose mobile service briefly
-                  while the switch completes. Keep access to Wi-Fi and another way to contact us.
-                  Your old SIM credential will stop working once your new SIM completes network binding.
-                </div>
-              </div>
-
-              {/* Confirmation terms checkbox */}
-              <label className="flex items-start gap-2.5 text-xs text-slate-700 cursor-pointer pt-1">
-                <input
-                  type="checkbox"
-                  checked={confirmSwitchTerms}
-                  onChange={(e) => setConfirmSwitchTerms(e.target.checked)}
-                  className="w-4 h-4 rounded accent-[#E01C5B] mt-0.5"
-                />
-                <span>
-                  I confirm that I want to switch my SIM technology to{" "}
-                  <strong>{isSwitchingToEsim ? "eSIM" : "Physical SIM"}</strong> and understand that
-                  my current SIM will be replaced.
-                </span>
+          {/* Line picker */}
+          {lines.length > 1 && (
+            <div className="max-w-md">
+              <label htmlFor="line-pick" className="block text-xs font-semibold text-[#5E6E8C] mb-1">
+                Line
               </label>
+              <select
+                id="line-pick"
+                value={lineId}
+                onChange={(e) => setLineId(e.target.value)}
+                className={inputCls}
+              >
+                {lines.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {formatLineNumber(l.msisdn)} · {l.plan?.name || "Plan"}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
-              {/* Action Buttons */}
-              <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
-                <button
-                  type="button"
-                  onClick={() => setCurrentStep(2)}
-                  className="px-4 py-2.5 rounded-xl text-xs font-semibold text-slate-500 hover:bg-slate-100 transition cursor-pointer"
-                >
-                  Back
+          {(linesLoading || optionsLoading) && (
+            <div className={`${card} flex items-center gap-2 text-sm text-[#5E6E8C]`} role="status">
+              <Loader2 className="w-4 h-4 animate-spin" /> Checking your line…
+            </div>
+          )}
+
+          {!linesLoading && lines.length === 0 && (
+            <div className={card}>
+              <p className="text-sm text-[#0D1935] font-semibold">No Zoiko lines found on your account.</p>
+              <Link href="/dashboard/my-mobile-numbers" className="text-xs underline font-semibold text-[#B9154B]">
+                Go to My mobile numbers
+              </Link>
+            </div>
+          )}
+
+          {!optionsLoading && optionsError && (
+            <div className={`${card} space-y-3`}>
+              <ErrorBox err={optionsError} />
+              <div className="flex gap-2">
+                <button type="button" className={btnGhost} onClick={() => lineId && loadOptions(lineId)}>
+                  Try again later
                 </button>
-                <button
-                  type="button"
-                  onClick={handleConfirmSwitch}
-                  disabled={isSubmitting || !confirmSwitchTerms}
-                  className="px-6 py-2.5 rounded-xl bg-[#E01C5B] hover:bg-[#c81750] text-white text-xs font-bold transition disabled:opacity-40 flex items-center gap-2 cursor-pointer shadow-xs"
-                >
-                  {isSubmitting ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Provisioning network switch...</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>Confirm switch to {isSwitchingToEsim ? "eSIM" : "Physical SIM"}</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </>
-                  )}
-                </button>
+                <Link href={SUPPORT_HREF} className={btnGhost}>
+                  Contact support
+                </Link>
               </div>
             </div>
           )}
 
-          {/* ════════════════════════════════════════════════════════════════════════ */}
-          {/* STEP 4: PROVISION & LIVE CASE TRACKER */}
-          {/* ════════════════════════════════════════════════════════════════════════ */}
-          {currentStep === 4 && createdCase && (
-            <div className="p-5 sm:p-6 bg-white rounded-2xl border border-[#E5E8EF] shadow-2xs flex flex-col gap-5">
-              <div className="flex items-start justify-between gap-4 flex-wrap pb-4 border-b border-slate-100">
-                <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-[#1E8E5A] flex items-center justify-center shrink-0">
-                    <CheckCircle2 className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <h2 className="text-lg font-bold text-[#0D1935]">
-                      {isSwitchingToEsim ? "eSIM Profile Ready to Install" : "Physical SIM Dispatched"}
-                    </h2>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Case Reference:{" "}
-                      <strong className="text-[#0D1935] font-mono">{createdCase.caseId}</strong> ·{" "}
-                      {typeOptions?.msisdn}
-                    </p>
-                  </div>
-                </div>
+          {!optionsLoading && options && (activeCase ? renderTracker(activeCase) : renderForm())}
 
-                <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                  Status: {createdCase.status}
-                </span>
-              </div>
-
-              {/* If Target is eSIM: Show QR Code & LPA String */}
-              {isSwitchingToEsim ? (
-                <div className="p-5 rounded-2xl bg-[#F6F7FA] border border-[#E5E8EF] flex flex-col md:flex-row items-center gap-6">
-                  {/* Mock QR Code Frame */}
-                  <div className="p-4 bg-white rounded-2xl border border-slate-200 shadow-xs flex flex-col items-center shrink-0">
-                    <div className="w-44 h-44 bg-slate-900 rounded-xl flex flex-col items-center justify-center p-3 text-white text-center relative overflow-hidden">
-                      <div className="absolute inset-2 border-2 border-dashed border-white/40 rounded-lg flex items-center justify-center">
-                        <QrCode className="w-28 h-28 text-white" />
-                      </div>
-                    </div>
-                    <span className="text-[11px] font-semibold text-slate-500 mt-2">
-                      Scan with target device camera
-                    </span>
-                  </div>
-
-                  {/* Installation Guide & Manual LPA Code */}
-                  <div className="flex-1 flex flex-col gap-3">
-                    <h4 className="text-sm font-bold text-[#0D1935]">
-                      How to install your new eSIM:
-                    </h4>
-
-                    <div className="text-xs text-slate-600 flex flex-col gap-1.5 leading-5">
-                      <p>
-                        <strong>iPhone:</strong> Go to Settings → Mobile Service → Add eSIM → Use
-                        QR Code.
+          {/* Past requests (latest 20) */}
+          {pastCases.length > 0 && (
+            <div className={card}>
+              <h3 className="text-sm font-bold text-[#0D1935] mb-2">Your SIM type requests</h3>
+              <ul className="divide-y divide-[#ECEFF5]">
+                {pastCases.map((p) => (
+                  <li key={p.case_id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-[#0D1935] truncate">
+                        {p.msisdn_masked} · {p.to_type === "esim" ? "To eSIM" : "To physical SIM"}
                       </p>
-                      <p>
-                        <strong>Android (Samsung / Pixel):</strong> Go to Settings → Connections →
-                        SIM manager → Add eSIM.
+                      <p className="text-[#5E6E8C]">
+                        {p.status_label} · {new Date(p.created_at).toLocaleDateString("en-GB")}
                       </p>
                     </div>
-
-                    {/* Manual LPA Code Box */}
-                    <div className="p-3 rounded-xl bg-white border border-slate-200 flex flex-col gap-1.5 mt-1">
-                      <span className="text-[10px] font-bold uppercase tracking-wider text-slate-400">
-                        Manual Activation Code (LPA)
-                      </span>
-                      <div className="flex items-center justify-between gap-2">
-                        <code className="text-xs font-mono text-[#0D1935] truncate">
-                          {createdCase.esimActivationCode}
-                        </code>
-                        <button
-                          type="button"
-                          onClick={handleCopyLpa}
-                          className="px-2.5 py-1 rounded-lg bg-pink-50 hover:bg-pink-100 text-[#E01C5B] text-xs font-bold transition flex items-center gap-1 shrink-0 cursor-pointer"
-                        >
-                          {copiedLpa ? (
-                            <>
-                              <Check className="w-3.5 h-3.5 text-emerald-600" />
-                              <span className="text-emerald-700">Copied</span>
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="w-3.5 h-3.5" />
-                              <span>Copy Code</span>
-                            </>
-                          )}
-                        </button>
-                      </div>
-                    </div>
-
-                    <p className="text-[11px] text-slate-500">
-                      <strong>Important:</strong> After installation completes, remove your old
-                      physical SIM card from the tray.
-                    </p>
-                  </div>
-                </div>
-              ) : (
-                /* If Target is Physical SIM: Show Royal Mail Tracker */
-                <div className="p-5 rounded-2xl bg-[#F6F7FA] border border-[#E5E8EF] flex flex-col gap-3">
-                  <h4 className="text-xs font-bold text-[#0D1935] uppercase tracking-wider">
-                    Physical SIM Dispatch Progress
-                  </h4>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                    <div className="p-3 bg-white rounded-xl border border-emerald-200 flex items-center gap-2.5">
-                      <CheckCircle2 className="w-4 h-4 text-[#1E8E5A] shrink-0" />
-                      <div>
-                        <div className="text-xs font-bold text-[#0D1935]">1. Order Created</div>
-                        <div className="text-[10px] text-slate-500">Security check passed</div>
-                      </div>
-                    </div>
-                    <div className="p-3 bg-white rounded-xl border border-amber-300 flex items-center gap-2.5">
-                      <Clock className="w-4 h-4 text-amber-600 shrink-0 animate-spin" />
-                      <div>
-                        <div className="text-xs font-bold text-[#0D1935]">2. Dispatched via Royal Mail</div>
-                        <div className="text-[10px] text-slate-500">1–2 working days</div>
-                      </div>
-                    </div>
-                    <div className="p-3 bg-white/60 rounded-xl border border-slate-200 flex items-center gap-2.5 opacity-60">
-                      <Smartphone className="w-4 h-4 text-slate-400 shrink-0" />
-                      <div>
-                        <div className="text-xs font-bold text-[#0D1935]">3. Network Activation</div>
-                        <div className="text-[10px] text-slate-500">Insert SIM upon delivery</div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Navigation Back */}
-              <div className="pt-2 flex items-center justify-between border-t border-slate-100 flex-wrap gap-2">
-                <Link
-                  href="/dashboard/sim-and-esim"
-                  className="px-5 py-2.5 rounded-xl bg-[#0D1935] hover:bg-[#152852] text-white text-xs font-bold transition flex items-center gap-2"
-                >
-                  <ArrowLeft className="w-4 h-4" />
-                  <span>Return to SIM &amp; eSIM Overview</span>
-                </Link>
-                <Link
-                  href="/dashboard/support"
-                  className="text-xs font-semibold text-[#E01C5B] hover:underline"
-                >
-                  Need help activating your new SIM?
-                </Link>
-              </div>
+                    <button type="button" className={btnGhost} onClick={() => { setPanel(null); setActionError(null); setActiveCase(p); }}>
+                      View
+                    </button>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
         </div>
       </div>
 
-      {/* Shared Dashboard Modals */}
-      <BoosterModal
-        isOpen={boosterOpen}
-        onClose={() => setBoosterOpen(false)}
-        currentRemainingGb={12}
-        onApplyBooster={() => {
-          setBoosterOpen(false);
-          showToast("Booster added successfully", "success");
-        }}
-      />
-      <ReportActivityModal
-        isOpen={reportOpen}
-        onClose={() => setReportOpen(false)}
-        onSubmit={(_note: string) => {
-          setReportOpen(false);
-          showToast("Report submitted successfully", "success");
-        }}
-      />
+      <BoosterModal isOpen={boosterOpen} onClose={() => setBoosterOpen(false)} currentRemainingGb={0} onApplyBooster={() => setBoosterOpen(false)} />
+      <ReportActivityModal isOpen={reportOpen} onClose={() => setReportOpen(false)} onSubmit={() => setReportOpen(false)} />
       <ComparePlansModal
         isOpen={comparePlansOpen}
         onClose={() => setComparePlansOpen(false)}
-        onSelectPlan={(planName) => {
-          setComparePlansOpen(false);
-          showToast(`Selected ${planName}`, "info");
-        }}
+        currentPlanName={currentLine?.plan?.name || ""}
+        onSelectPlan={() => setComparePlansOpen(false)}
       />
     </div>
+  );
+}
+
+function Check({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <label className="flex items-center gap-2.5 text-sm text-[#0D1935] cursor-pointer">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        className="w-4 h-4 accent-[#E01C5B]"
+      />
+      <span>{label}</span>
+    </label>
+  );
+}
+
+export default function ChangeSimTypePage() {
+  return (
+    <Suspense fallback={null}>
+      <ChangeSimTypeInner />
+    </Suspense>
   );
 }

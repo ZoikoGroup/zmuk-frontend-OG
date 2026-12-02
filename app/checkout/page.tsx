@@ -6,7 +6,7 @@ import StripePaymentForm, { StripePaymentFormRef } from "../components/StripePay
 import type { StripeElementsOptions } from "@stripe/stripe-js";
 import { isLoggedIn as checkIsLoggedIn, getUser, getToken } from "../utils/auth";
 import { useCart } from "../context/CartContext";
-import { getActivePromotion, type Promotion } from "../config/promotions";
+import { type Promotion } from "../config/promotions"; // getActivePromotion: auto-fill disabled, see below
 import { BadgeCheck, CalendarDays, Check, CreditCard, Lock, Mail, Minus, Plus, QrCode, ShieldCheck, ShoppingBag, Signal, Smartphone, Ticket, Trash2, Truck, UserRound } from "lucide-react";
 import { listSavedCards, cardBrandLabel, cardExpiryLabel, type SavedCardsList } from "../utils/savedCardsApi";
 
@@ -535,21 +535,24 @@ export default function CheckoutPage() {
 
   // ── Coupon ────────────────────────────────────────────────────────────────
 
-  // Pre-fill the live promotion's code (e.g. BLACKFRI30) once per visit. The
-  // date check runs in the browser, so it never depends on when the page was
-  // built. Waits for the cart so public sector / student orders (which can't
-  // take coupons) are skipped, and never overwrites or re-adds a code after
-  // the customer edits or removes it.
-  useEffect(() => {
-    if (!cartHydrated || promoPrefillDone.current) return;
-    promoPrefillDone.current = true;
-    if (hasPublicSectorDiscount) return;
-    const promo = getActivePromotion();
-    if (!promo) return;
-    setCoupon((current) => (current.trim() ? current : promo.code));
-    setPrefilledPromo(promo);
-  }, [cartHydrated, hasPublicSectorDiscount]);
-
+  // Black Friday sale ended — auto-fill of the promo code removed (2 Dec 2026).
+  // Kept commented for future site-wide promotions (see app/config/promotions.ts):
+  //
+  // // Pre-fill the live promotion's code (e.g. BLACKFRI30) once per visit. The
+  // // date check runs in the browser, so it never depends on when the page was
+  // // built. Waits for the cart so public sector / student orders (which can't
+  // // take coupons) are skipped, and never overwrites or re-adds a code after
+  // // the customer edits or removes it.
+  // useEffect(() => {
+  //   if (!cartHydrated || promoPrefillDone.current) return;
+  //   promoPrefillDone.current = true;
+  //   if (hasPublicSectorDiscount) return;
+  //   const promo = getActivePromotion();
+  //   if (!promo) return;
+  //   setCoupon((current) => (current.trim() ? current : promo.code));
+  //   setPrefilledPromo(promo);
+  // }, [cartHydrated, hasPublicSectorDiscount]);
+  //
   // Hint stays visible only while the promo code sits in the box, not yet applied.
   const showPromoHint =
     !!prefilledPromo &&

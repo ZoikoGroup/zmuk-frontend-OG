@@ -807,7 +807,7 @@ export default function Header() {
 
                   <div className="mt-6 space-y-5">
                     <Link
-                      href="/support"
+                      href="/delivery-information"
                       className="group flex items-center justify-between rounded-xl p-3 transition-colors hover:bg-rose-50/50 dark:hover:bg-gray-800/60"
                     >
                       <div className="flex items-center gap-4">
@@ -1173,7 +1173,7 @@ export default function Header() {
                     <div className="h-px w-full bg-gray-200 dark:bg-gray-800" />
 
                     <Link
-                      href="/international-calling"
+                      href="/business-international-calling"
                       className="group flex items-center justify-between rounded-xl p-2.5 transition-colors hover:bg-rose-50/50 dark:hover:bg-gray-800/60"
                     >
                       <div className="flex items-center gap-3">
@@ -1212,7 +1212,7 @@ export default function Header() {
 
                   <div className="mt-6 space-y-4">
                     <Link
-                      href="/contact-us"
+                      href="/talk-to-our-team"
                       className="group flex items-center justify-between rounded-xl p-2.5 transition-colors hover:bg-rose-50/50 dark:hover:bg-gray-800/60"
                     >
                       <div className="flex items-center gap-3">
@@ -1264,7 +1264,7 @@ export default function Header() {
                           </p>
                         </div>
                         <Link
-                          href="/contact-us"
+                          href="/talk-to-our-team"
                           className="text-xs font-bold text-rose-600 dark:text-rose-400 hover:underline shrink-0 ml-2"
                         >
                           Talk to team
@@ -2013,7 +2013,7 @@ export default function Header() {
                   All Available Devices
                 </Link>
                 <Link
-                  href="/support"
+                  href="/delivery-information"
                   onClick={() => setMobileOpen(false)}
                   className="block py-1 text-gray-700 dark:text-gray-300 hover:text-rose-600 dark:hover:text-rose-400"
                 >
@@ -2082,7 +2082,14 @@ export default function Header() {
                   Business SIM-Only Plans
                 </Link>
                 <Link
-                  href="/contact-us"
+                  href="/business-international-calling"
+                  onClick={() => setMobileOpen(false)}
+                  className="block py-1 text-gray-700 dark:text-gray-300 hover:text-rose-600 dark:hover:text-rose-400"
+                >
+                  International Calling for Business
+                </Link>
+                <Link
+                  href="/talk-to-our-team"
                   onClick={() => setMobileOpen(false)}
                   className="block py-1 text-gray-700 dark:text-gray-300 hover:text-rose-600 dark:hover:text-rose-400"
                 >
