@@ -701,7 +701,7 @@ function DevicesList({ variant = "all" }: { variant?: "all" | "refurbished" }) {
                 <Link
                   key={`${x.t.type}-${x.t.value}`}
                   href={x.href}
-                  className="shrink-0 flex items-center gap-3 rounded-xl border px-4 py-3 text-left bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-[#0D1935] dark:text-white"
+                  className="flex-1 min-w-fit flex items-center gap-3 rounded-xl border px-4 py-3 text-left bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-[#0D1935] dark:text-white"
                 >
                   {x.icon}
                   <span>
@@ -718,7 +718,7 @@ function DevicesList({ variant = "all" }: { variant?: "all" | "refurbished" }) {
                 role="tab"
                 aria-selected={on}
                 onClick={() => pickTab(x.t)}
-                className={`shrink-0 flex items-center gap-3 rounded-xl border px-4 py-3 text-left cursor-pointer ${
+                className={`flex-1 min-w-fit flex items-center gap-3 rounded-xl border px-4 py-3 text-left cursor-pointer ${
                   on ? "bg-[#0B3D2E] text-white border-[#0B3D2E]" : "bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700 text-[#0D1935] dark:text-white"
                 }`}
               >
