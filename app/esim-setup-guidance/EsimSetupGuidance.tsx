@@ -782,41 +782,54 @@ export default function EsimSetupGuidance() {
       <section className="bg-white border-b border-slate-200 py-3.5">
         <div className="max-w-[1280px] mx-auto px-5 sm:px-7">
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 divide-y sm:divide-y-0 lg:divide-x divide-slate-200">
-            <div className="px-3 py-2 flex items-center justify-start lg:justify-center gap-3">
+            <Link
+              href="/activate-your-sim"
+              className="px-3 py-2 flex items-center justify-start lg:justify-center gap-3 rounded-lg hover:bg-[#FDF2F6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#C8104E] transition cursor-pointer"
+            >
               <div className="w-8 h-8 rounded-lg bg-[#FDF2F6] text-[#C8104E] flex items-center justify-center shrink-0">
                 <Smartphone className="w-4 h-4" aria-hidden="true" />
               </div>
               <span className="text-slate-900 text-sm font-bold leading-5">
                 No physical SIM
               </span>
-            </div>
+            </Link>
 
-            <div className="px-3 py-2 flex items-center justify-start lg:justify-center gap-3">
+            <button
+              type="button"
+              onClick={scrollToSetup}
+              className="px-3 py-2 flex items-center justify-start lg:justify-center gap-3 rounded-lg hover:bg-[#FDF2F6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#C8104E] transition cursor-pointer text-left"
+            >
               <div className="w-8 h-8 rounded-lg bg-[#FDF2F6] text-[#C8104E] flex items-center justify-center shrink-0">
                 <ShieldCheck className="w-4 h-4" aria-hidden="true" />
               </div>
               <span className="text-slate-900 text-sm font-bold leading-5">
                 Quick and secure set-up
               </span>
-            </div>
+            </button>
 
-            <div className="px-3 py-2 flex items-center justify-start lg:justify-center gap-3">
+            <Link
+              href="/switch-and-save"
+              className="px-3 py-2 flex items-center justify-start lg:justify-center gap-3 rounded-lg hover:bg-[#FDF2F6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#C8104E] transition cursor-pointer"
+            >
               <div className="w-8 h-8 rounded-lg bg-[#FDF2F6] text-[#C8104E] flex items-center justify-center shrink-0">
                 <Signal className="w-4 h-4" aria-hidden="true" />
               </div>
               <span className="text-slate-900 text-sm font-bold leading-5">
                 Keep your number
               </span>
-            </div>
+            </Link>
 
-            <div className="px-3 py-2 flex items-center justify-start lg:justify-center gap-3">
+            <Link
+              href="/switch-and-save"
+              className="px-3 py-2 flex items-center justify-start lg:justify-center gap-3 rounded-lg hover:bg-[#FDF2F6] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#C8104E] transition cursor-pointer"
+            >
               <div className="w-8 h-8 rounded-lg bg-[#FDF2F6] text-[#C8104E] flex items-center justify-center shrink-0">
                 <RefreshCw className="w-4 h-4" aria-hidden="true" />
               </div>
               <span className="text-slate-900 text-sm font-bold leading-5">
                 Switch or move easily
               </span>
-            </div>
+            </Link>
           </div>
         </div>
       </section>

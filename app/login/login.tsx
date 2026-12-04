@@ -169,6 +169,7 @@ function LoginInner() {
     if (params.get("verified") === "1") {
       setSuccess("Email verified — you can now log in.");
     }
+    if (params.get("tab") === "register") setTab("Register");
   }, []);
 
   const switchTab = (t: Tab) => {

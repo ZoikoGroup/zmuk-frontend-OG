@@ -37,7 +37,7 @@ import DashboardTopNav from "../components/DashboardTopNav";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 import beQuick from "../../utils/dasdbeQuickApi";
 import { getLines } from "../add-new-number/addLineApi";
-import ChangePlanFlow, { type FlowLine, type FlowPlan, type FlowTerm } from "./ChangePlanFlow";
+import ChangePlanFlow from "./ChangePlanFlow";
 import { StatusPill } from "../components/LineStatusPill";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
@@ -803,6 +803,8 @@ export default function ComparePlansPage() {
     setFlow({ step: currentLine.id ? step : 1, planId });
   };
 
+  /* Old plan-change submit (sent a support ticket). Replaced by the real plan_change API
+     inside ChangePlanFlow; kept for reference:
   const submitPlanChange = async (
     line: FlowLine,
     target: FlowPlan,
@@ -836,6 +838,8 @@ export default function ComparePlansPage() {
       return { ok: false, error: "Network error. Your plan has not been changed." };
     }
   };
+
+  */
 
   // Handle plan switch confirmation
   const handleConfirmSwitch = async () => {
@@ -897,13 +901,10 @@ export default function ComparePlansPage() {
       {flow && (
         <ChangePlanFlow
           userName={userName}
-          lines={lines}
-          plans={plans}
           initialLineId={currentLine.id}
           initialPlanId={flow.planId}
           initialStep={flow.step}
           onClose={() => setFlow(null)}
-          onSubmit={submitPlanChange}
           onContactSupport={() => {
             setFlow(null);
             router.push("/dashboard/support");

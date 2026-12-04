@@ -188,8 +188,40 @@ export interface Line {
   msisdn: string | null;
   status: LineStatus;
   source: "add_line" | "legacy_claim";
-  plan: { id: number; name: string; data_allowance: string; price?: number } | null;
+  plan: {
+    id: number;
+    name: string;
+    data_allowance: string;
+    /** what the customer actually pays; null = not verified yet */
+    price?: number | string | null;
+    minutes?: string | null;
+    texts?: string | null;
+    plan_version?: string | null;
+  } | null;
   term: Term | "";
+  // ── Change or upgrade plan (FRONTEND_GUIDE_Change-or-Upgrade-Plan §4) ──
+  nickname?: string | null;
+  contract?: {
+    term: Term | null;
+    start_date: string | null;
+    end_date: string | null;
+    months_remaining: number | null;
+  } | null;
+  renewal_date?: string | null;
+  balance_owed?: string | null;
+  managed_by_account_holder?: boolean;
+  owner_display_name?: string | null;
+  pending_change?: {
+    reference: string;
+    to_plan: string;
+    to_term: Term | null;
+    start_date: string | null;
+    status: string;
+    can_cancel: boolean;
+    dry_run: boolean;
+  } | null;
+  can_change_plan?: boolean;
+  change_block_reason?: { code: string; message: string } | null;
   sim: { type: SimType; iccid_last4: string } | null;
   order_reference: string | null;
   port_request: PortRequest | null;
