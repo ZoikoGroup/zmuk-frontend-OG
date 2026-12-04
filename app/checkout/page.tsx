@@ -86,6 +86,13 @@ interface CheckoutIssue {
   lines?: { cartKey: string; unit_price: string }[];
   serverDiscount?: number;
   serverTotal?: number;
+  /** Five-line limit (FRONTEND_GUIDE_Five-line-limit-checkout): LINE_LIMIT_EXCEEDED / GUEST_LINE_LIMIT_EXCEEDED */
+  limit?: number;
+  occupied?: number;
+  remaining?: number;
+  requested?: number;
+  /** LOGIN_REQUIRED reason, e.g. "esim" */
+  reason?: string;
 }
 
 interface FormErrors {
@@ -294,6 +301,10 @@ export default function CheckoutPage() {
   const [clientSecret, setClientSecret] = useState("");
   const [orderRef, setOrderRef] = useState("");
   const [showThankYou, setShowThankYou] = useState(false);
+  // Paid, but the account had no free line slot: the team reviews the order (sim_status "needs_review").
+  const [needsReview, setNeedsReview] = useState(false);
+  // Optional hint from GET /lines/eligibility/ (capacity). Only a hint; create-intent is the real check.
+  const [lineRoom, setLineRoom] = useState<number | null>(null);
   // The cart lives in CartContext (single source of truth). Never read or
   // write localStorage["cart"] directly here — CartContext would overwrite it
   // with its own (stale) copy on the next add-to-cart.
@@ -347,6 +358,7 @@ export default function CheckoutPage() {
   // the `appearance` object handed to it. So we detect dark mode by MEASURING
   // the actual payment card background and match Stripe to it.
   const paymentCardRef = useRef<HTMLDivElement>(null);
+  const cartSectionRef = useRef<HTMLElement>(null);
   const [isDark, setIsDark] = useState(false);
 
 
@@ -651,6 +663,24 @@ export default function CheckoutPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isLoggedIn]);
 
+  // Room left on the account (hint only). Fetched once when logged in, never on re-render.
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    let cancelled = false;
+    const token = getToken();
+    fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/v1/lines/eligibility/`, {
+      headers: token ? { Authorization: `Token ${token}` } : {},
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!cancelled && d?.capacity && typeof d.capacity.remaining === "number") setLineRoom(d.capacity.remaining);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoggedIn]);
+
   const savedEnabled = isLoggedIn && !!savedList?.enabled;
   const usingSavedId = savedEnabled && payChoice !== "new" ? payChoice : "";
   const saveForLater = savedEnabled && !usingSavedId && saveCardTick && !!savedList?.can_add && !!savedList?.consent;
@@ -721,6 +751,20 @@ export default function CheckoutPage() {
             if (!cancelled) applySavedList(l);
           });
           setCheckoutIssue({ code, message });
+        } else if (code === "LINE_LIMIT_EXCEEDED" || code === "GUEST_LINE_LIMIT_EXCEEDED") {
+          // Whole basket refused. Show the server's message; the customer edits the basket themselves.
+          const n = (v: unknown) => (v === undefined || v === null || v === "" ? undefined : Number(v));
+          setCheckoutIssue({
+            code,
+            message,
+            limit: n(body.limit),
+            occupied: n(body.occupied),
+            remaining: n(body.remaining),
+            requested: n(body.requested),
+          });
+        } else if (code === "LOGIN_REQUIRED" && body.reason === "esim") {
+          // Guest basket has an eSIM: keep the basket, ask them to log in or create an account.
+          setCheckoutIssue({ code: "LOGIN_REQUIRED", reason: "esim", message });
         } else if (code === "LOGIN_REQUIRED" || status === 401) {
           setLoginPromptReason("order");
           setShowLoginPopup(true);
@@ -961,6 +1005,15 @@ export default function CheckoutPage() {
         return;
       }
 
+      // Never show a line as active from the checkout result: read sim_status from order-status.
+      try {
+        const sRes = await fetch(`${API_BASE}/api/v1/checkout/order-status/${orderRef}/`);
+        if (sRes.ok) {
+          const sData = await sRes.json();
+          setNeedsReview(sData?.sim_status === "needs_review");
+        }
+      } catch { /* leave the normal confirmation */ }
+
       // Order confirmed — freeze what was bought for the thank-you modal,
       // then empty the real cart (localStorage + header badge via context).
       setPaidCart(cart);
@@ -1039,6 +1092,18 @@ export default function CheckoutPage() {
   // ── Main Checkout ─────────────────────────────────────────────────────────
   const itemCount = cart.reduce((n, i) => n + i.quantity, 0);
 
+  // Five-line limit: SIM plans (not phones/accessories) are the lines this basket adds.
+  const simPlanQty = cart.reduce((n, i) => (i._raw?.type === "product" ? n : n + i.quantity), 0);
+  // After a refusal, don't let the customer raise SIM quantities past what is allowed (the backend is the real check).
+  const simCap =
+    checkoutIssue?.code === "LINE_LIMIT_EXCEEDED" && checkoutIssue.remaining !== undefined
+      ? checkoutIssue.remaining
+      : checkoutIssue?.code === "GUEST_LINE_LIMIT_EXCEEDED" && checkoutIssue.limit !== undefined
+        ? checkoutIssue.limit
+        : null;
+  const limitIssueActive =
+    checkoutIssue?.code === "LINE_LIMIT_EXCEEDED" || checkoutIssue?.code === "GUEST_LINE_LIMIT_EXCEEDED";
+
   return (
     <div className="min-h-screen bg-gradient-to-b from-[#FFF5FA] via-gray-50 to-gray-50 text-gray-900">
       {/* ── Page header ── */}
@@ -1075,7 +1140,10 @@ export default function CheckoutPage() {
           <div className="min-w-0 flex-1 space-y-6">
 
             {/* Cart Items */}
-            <section className="overflow-hidden rounded-3xl border border-gray-100 bg-white shadow-[0_10px_40px_rgba(17,24,39,0.05)]">
+            <section
+              ref={cartSectionRef}
+              className="scroll-mt-24 overflow-hidden rounded-3xl border border-gray-100 bg-white shadow-[0_10px_40px_rgba(17,24,39,0.05)]"
+            >
               <div className="flex items-center justify-between border-b border-gray-100 px-5 py-4 sm:px-6">
                 <h2 className="flex items-center gap-3 text-lg font-black">
                   <span className="grid h-8 w-8 place-items-center rounded-xl bg-[#e6007e]/10 text-[#e6007e]">
@@ -1087,11 +1155,23 @@ export default function CheckoutPage() {
                   {itemCount} item{itemCount !== 1 ? "s" : ""}
                 </span>
               </div>
+              {isLoggedIn && simPlanQty > 0 && lineRoom !== null && (
+                <p className="border-b border-gray-100 bg-gray-50 px-5 py-2 text-xs text-gray-600 sm:px-6">
+                  {lineRoom > 0
+                    ? `You can add ${lineRoom} more line${lineRoom === 1 ? "" : "s"} to this account.`
+                    : "This account has reached its line limit."}
+                </p>
+              )}
               <div className="divide-y divide-gray-100">
                 {cart.map((item) => {
                   const isDevice = item._raw?.type === "product";
                   return (
-                    <div key={item.cartKey} className="flex gap-4 px-5 py-5 sm:px-6">
+                    <div
+                      key={item.cartKey}
+                      className={`flex gap-4 px-5 py-5 sm:px-6 ${
+                        limitIssueActive && !isDevice ? "bg-amber-50/60 ring-1 ring-inset ring-amber-200" : ""
+                      }`}
+                    >
                       {/* Thumbnail */}
                       <div className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-2xl bg-gradient-to-br from-[#FFF0F8] to-white ring-1 ring-pink-100 sm:h-20 sm:w-20">
                         {item.image ? (
@@ -1192,7 +1272,7 @@ export default function CheckoutPage() {
                             <button
                               type="button"
                               onClick={() => handleQuantityChange(item.cartKey, item.quantity + 1)}
-                              disabled={loading}
+                              disabled={loading || (!isDevice && simCap !== null && simPlanQty >= simCap)}
                               aria-label="Increase quantity"
                               className="grid h-full w-9 place-items-center text-gray-600 transition hover:text-[#e6007e] disabled:text-gray-300"
                             >
@@ -1411,7 +1491,7 @@ export default function CheckoutPage() {
             </section>
 
             {/* Checkout problems reported by the server (prices, eligibility, availability) */}
-            {checkoutIssue && checkoutIssue.code !== "LOGIN_REQUIRED" && (
+            {checkoutIssue && (checkoutIssue.code !== "LOGIN_REQUIRED" || checkoutIssue.reason === "esim") && (
               <div
                 role="alert"
                 className="rounded-3xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900"
@@ -1430,6 +1510,48 @@ export default function CheckoutPage() {
                     >
                       Update my order and continue
                     </button>
+                  </div>
+                )}
+
+                {/* Five-line limit: the customer edits the basket; we never remove items for them */}
+                {(checkoutIssue.code === "LINE_LIMIT_EXCEEDED" || checkoutIssue.code === "GUEST_LINE_LIMIT_EXCEEDED") && (
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    {!(checkoutIssue.code === "LINE_LIMIT_EXCEEDED" && checkoutIssue.remaining === 0) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          cartSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
+                        }
+                        className="rounded-xl bg-[#e6007e] px-4 py-2 text-xs font-bold text-white hover:bg-[#C4006B]"
+                      >
+                        Edit basket
+                      </button>
+                    )}
+                    {checkoutIssue.code === "LINE_LIMIT_EXCEEDED" && checkoutIssue.remaining === 0 && (
+                      <a
+                        href="/dashboard/support"
+                        className="rounded-xl bg-[#e6007e] px-4 py-2 text-xs font-bold text-white hover:bg-[#C4006B]"
+                      >
+                        Contact support
+                      </a>
+                    )}
+                  </div>
+                )}
+
+                {checkoutIssue.code === "LOGIN_REQUIRED" && checkoutIssue.reason === "esim" && (
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <a
+                      href="/login?next=/checkout"
+                      className="rounded-xl bg-[#e6007e] px-4 py-2 text-xs font-bold text-white hover:bg-[#C4006B]"
+                    >
+                      Log in
+                    </a>
+                    <a
+                      href="/login?tab=register&next=/checkout"
+                      className="rounded-xl border border-[#e6007e] px-4 py-2 text-xs font-bold text-[#e6007e] hover:bg-pink-50"
+                    >
+                      Create account
+                    </a>
                   </div>
                 )}
 
@@ -1713,8 +1835,14 @@ export default function CheckoutPage() {
             </div>
           </div>
 
-          <h2 className="text-2xl font-bold text-gray-900 mb-1">Order Placed! 🎉</h2>
-          <p className="text-sm font-medium text-green-600 mb-4">Payment successful</p>
+          <h2 className="text-2xl font-bold text-gray-900 mb-1">
+            {needsReview ? "Payment received" : "Order Placed! 🎉"}
+          </h2>
+          <p className="text-sm font-medium text-green-600 mb-4">
+            {needsReview
+              ? "Thanks, we've received your payment. Our team is reviewing your order and will contact you shortly."
+              : "Payment successful"}
+          </p>
 
           <div className="border-t border-gray-100 my-4" />
 
