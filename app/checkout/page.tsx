@@ -475,10 +475,14 @@ export default function CheckoutPage() {
             email: user.email || prev.email,
           }));
         }
-      } else {
-        setLoginPromptReason("order");
-        setShowLoginPopup(true);
       }
+      // Guests are no longer sent to a login popup on load: they can pay for physical SIMs and
+      // devices. The login prompt appears only when the basket needs it (eSIM / Switch & Save).
+      // Old behaviour, kept for reference:
+      // else {
+      //   setLoginPromptReason("order");
+      //   setShowLoginPopup(true);
+      // }
 
       // Prefill switch & save details if arriving from /switch-and-save
       try {
@@ -532,6 +536,12 @@ export default function CheckoutPage() {
       (typeof window !== "undefined" && sessionStorage.getItem("is_switch_and_save") === "true")
     );
   }, [cart]);
+
+  // Guests can buy physical SIMs and devices without an account (Five-line guide, section 4).
+  // A login is only required for: an eSIM in the basket (V1.4) and Switch & Save orders.
+  // Coupons also need a login (handled in the coupon box).
+  const guestHasEsim = !isLoggedIn && cart.some((i) => i.simTypeKey === "esim" && i._raw?.type !== "product");
+  const loginRequiredToPay = !isLoggedIn && (guestHasEsim || isSwitchOrder);
 
   // ── Cart mutations ────────────────────────────────────────────────────────
 
@@ -910,7 +920,7 @@ export default function CheckoutPage() {
   // ── Place Order – Stripe ──────────────────────────────────────────────────
 
   const handlePlaceOrderStripe = async () => {
-    if (!checkIsLoggedIn()) {
+    if (!checkIsLoggedIn() && loginRequiredToPay) {
       setLoginPromptReason("order");
       setShowLoginPopup(true);
       return;
@@ -1105,8 +1115,6 @@ export default function CheckoutPage() {
       : checkoutIssue?.code === "GUEST_LINE_LIMIT_EXCEEDED" && checkoutIssue.limit !== undefined
         ? checkoutIssue.limit
         : null;
-  // Guests can't buy an eSIM (V1.4): ask for a login as soon as the basket holds one, before payment.
-  const guestHasEsim = !isLoggedIn && cart.some((i) => i.simTypeKey === "esim" && i._raw?.type !== "product");
   const limitIssueActive =
     checkoutIssue?.code === "LINE_LIMIT_EXCEEDED" || checkoutIssue?.code === "GUEST_LINE_LIMIT_EXCEEDED";
 
@@ -1726,13 +1734,11 @@ export default function CheckoutPage() {
                 </span>
               </label>
 
-              {!isLoggedIn && (
+              {loginRequiredToPay && (
                 <p className="mt-4 rounded-xl bg-amber-50 px-3 py-2 text-center text-xs text-amber-800">
-                  You need to be logged in to place an order.{" "}
+                  You need to be logged in to place this order.{" "}
                   <a
-                    href={`/login?redirect=${encodeURIComponent(
-                      typeof window !== "undefined" ? window.location.href : "/checkout"
-                    )}`}
+                    href="/login?next=/checkout"
                     className="font-bold text-[#e6007e] hover:underline"
                   >
                     Log in
@@ -1847,7 +1853,7 @@ export default function CheckoutPage() {
           if (isSwitchOrder && orderRef) {
             window.location.href = `/switch-and-save?step=5&ref=${orderRef}`;
           } else {
-            window.location.href = "/dashboard";
+            window.location.href = isLoggedIn ? "/dashboard" : "/";
           }
         }}
         title=""
@@ -1903,12 +1909,12 @@ export default function CheckoutPage() {
               if (isSwitchOrder && orderRef) {
                 window.location.href = `/switch-and-save?step=5&ref=${orderRef}`;
               } else {
-                window.location.href = "/dashboard";
+                window.location.href = isLoggedIn ? "/dashboard" : "/";
               }
             }}
             className="w-full py-3 rounded-xl bg-gradient-to-r from-red-500 to-rose-500 hover:from-red-600 hover:to-rose-600 text-white font-bold text-sm transition-all shadow-md hover:shadow-lg mb-2"
           >
-            {isSwitchOrder ? "Track Your Switch & SIM →" : "Go to Dashboard →"}
+            {isSwitchOrder ? "Track Your Switch & SIM →" : isLoggedIn ? "Go to Dashboard →" : "Back to Home →"}
           </button>
           <button
             onClick={() => {
