@@ -201,7 +201,7 @@ const ORDER_TABS: Record<TabId, Row[]> = {
       body: (
         <>
           Follow the{" "}
-          <Link href="/esim-setup-guidance" className="text-[#c80f57] underline">
+          <Link href="/support/esim-setup" className="text-[#c80f57] underline">
             eSIM setup guidance
           </Link>{" "}
           to install it, then {activateLink}.

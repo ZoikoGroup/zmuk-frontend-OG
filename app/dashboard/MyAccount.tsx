@@ -329,7 +329,7 @@ export default function MyAccountPage() {
                     <p className="font-medium text-gray-800">{activeUntil}</p>
                   </div>
                 </div>
-                <Link href="/plans" className="mt-4 inline-flex items-center gap-1 text-sm font-semibold" style={{ color: PINK }}>
+                <Link href="/sim-only-plans" className="mt-4 inline-flex items-center gap-1 text-sm font-semibold" style={{ color: PINK }}>
                   Upgrade Plan →
                 </Link>
               </div>
@@ -414,7 +414,7 @@ export default function MyAccountPage() {
                     <p className="text-xs text-gray-500">Active Plan</p>
                     <p className="text-sm font-semibold">{planName}</p>
                   </div>
-                  <Link href="/plans" className="text-xs font-semibold" style={{ color: PINK }}>+ Upgrade</Link>
+                  <Link href="/sim-only-plans" className="text-xs font-semibold" style={{ color: PINK }}>+ Upgrade</Link>
                 </div>
 
                 <button onClick={() => setContractOpen((v) => !v)} className="flex w-full items-center justify-between py-1 text-left font-semibold">

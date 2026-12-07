@@ -1245,7 +1245,7 @@ export default function SimAndEsimPage() {
                           <div className="text-[11px] text-[#5E6E8C] mt-0.5">
                             Not live coverage ·{" "}
                             <Link
-                              href="/roaming-and-coverage"
+                              href="/roaming/rates"
                               className="font-semibold text-[#B8144A] hover:underline"
                             >
                               coverage help

@@ -290,7 +290,7 @@ export default function BusinessInternationalCalling() {
                 Calling from: <strong className="font-bold text-[#1f8c44]">United Kingdom</strong>
               </span>
               <Link
-                href="/roaming-and-coverage"
+                href="/roaming/rates"
                 className="text-xs font-extrabold text-[#c80f57] underline"
               >
                 Travelling abroad instead?
@@ -328,7 +328,7 @@ export default function BusinessInternationalCalling() {
                 using their mobiles abroad, roaming rates apply instead.
               </p>
               <Link
-                href="/roaming-and-coverage"
+                href="/roaming/rates"
                 className="mt-3 inline-flex items-center gap-1 text-sm font-extrabold text-[#c80f57] underline"
               >
                 See Roaming &amp; Travel
@@ -366,7 +366,7 @@ export default function BusinessInternationalCalling() {
               </p>
               <div className="mt-3 flex flex-col items-start gap-2">
                 <Link
-                  href="/business-deals_sim-only-plans"
+                  href="/business-sim-plans"
                   className="inline-flex min-h-[44px] items-center rounded-full border-2 border-[#ec156c] bg-white px-5 text-sm font-extrabold text-[#c80f57] transition hover:bg-[#fff4f7]"
                 >
                   Compare business plans

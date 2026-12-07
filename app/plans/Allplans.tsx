@@ -736,6 +736,7 @@ export function Allplans() {
                         <span className="text-sm font-semibold text-[#0D1935]">Compare</span>
                       </label>
 
+                      {/* "Full plan details" link removed (requested). Kept for reference:
                       <Link
                         href={`/dashboard/compare-plans?plans=${plan.id}`}
                         className="text-[#E01C5B] hover:underline flex items-center gap-1 text-sm font-bold"
@@ -743,6 +744,7 @@ export function Allplans() {
                         <span>Full plan details</span>
                         <ChevronRight className="w-4 h-4" />
                       </Link>
+                      */}
                     </div>
                   </div>
                 </div>

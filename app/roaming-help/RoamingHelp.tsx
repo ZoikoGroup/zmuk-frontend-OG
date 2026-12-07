@@ -735,7 +735,7 @@ export default function RoamingHelp() {
 
             {/* Tile 2 - Mint */}
             <Link
-              href="/roaming-and-coverage"
+              href="/roaming/rates"
               className="flex flex-col gap-1.5 rounded-[18px] border border-[#bfe3cb] p-3.5 transition hover:shadow-md"
               style={{
                 backgroundImage: "linear-gradient(160deg, #f0f9f3 0%, #ffffff 70%)",
@@ -1051,7 +1051,7 @@ export default function RoamingHelp() {
 
             <div className="mt-6 flex justify-end gap-3">
               <Link
-                href="/roaming-and-coverage"
+                href="/roaming/rates"
                 className="rounded-full bg-[#c80f57] px-5 py-2.5 text-xs font-bold text-white hover:brightness-110"
               >
                 Check zone rates ›

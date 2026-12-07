@@ -439,7 +439,7 @@ export default function RechargePage() {
                 Topping up doesn&rsquo;t change your plan. To choose a new one,
                 see all SIM-only plans.
               </p>
-              <Link href="/plans" className={styles.textLink}>
+              <Link href="/sim-only-plans" className={styles.textLink}>
                 Explore all SIM-only plans ›
               </Link>
             </div>

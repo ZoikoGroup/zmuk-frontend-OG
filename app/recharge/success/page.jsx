@@ -131,7 +131,7 @@ function RechargeSuccessContent() {
               <div className={styles.errorIcon}>✕</div>
               <h3>Something went wrong</h3>
               <p>{error}</p>
-              <a href="/recharge" className={styles.retryBtn}>
+              <a href="/top-up" className={styles.retryBtn}>
                 Back to Recharge
               </a>
             </div>
@@ -186,7 +186,7 @@ function RechargeSuccessContent() {
               </>
             )}
             <a
-              href="/recharge"
+              href="/top-up"
               className={styles.closeModalBtn}
               style={{ display: "inline-block", textDecoration: "none", marginTop: "1.25rem" }}
             >

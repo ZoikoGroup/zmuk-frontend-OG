@@ -91,7 +91,7 @@ const HELP_LINKS = [
   { href: "/coverage-checker", label: "Check coverage", icon: <IconSignal /> },
   { href: "/switch-and-save", label: "Keep your number", icon: <IconSwap /> },
   { href: "/contact-us", label: "Contact our team", icon: <IconHeadset /> },
-  { href: "/plans", label: "All SIM-only plans", icon: <IconLayers /> },
+  { href: "/sim-only-plans", label: "All SIM-only plans", icon: <IconLayers /> },
 ];
 
 const FAQS = [
@@ -161,6 +161,7 @@ function PlanCard({
       >
         Choose plan <IconArrow />
       </button>
+      {/* "Full plan details" button removed (requested). Kept for reference:
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
@@ -169,6 +170,7 @@ function PlanCard({
       >
         {open ? "Hide plan details" : "Full plan details"} <IconArrow />
       </button>
+      */}
 
       <label className={`mt-3 flex items-center justify-center gap-2 text-xs font-semibold text-[#5b6078] ${compareDisabled && !compared ? "opacity-50" : "cursor-pointer"}`}>
         <input
@@ -378,8 +380,8 @@ function ThirtyDayPlans() {
             <span className="inline-flex items-center gap-2 text-sm font-bold"><IconCalendar />Choose your contract length</span>
             <div className="inline-flex rounded-full border border-[#e6e8f0] bg-white p-1 shadow-sm">
               {/* 24 / 12 month options hidden (commented out)
-              <Link href="/plans" className="rounded-full px-5 py-2 text-sm font-bold text-[#5b6078] hover:text-[#14194a]">24 months</Link>
-              <Link href="/plans" className="rounded-full px-5 py-2 text-sm font-bold text-[#5b6078] hover:text-[#14194a]">12 months</Link>
+              <Link href="/sim-only-plans" className="rounded-full px-5 py-2 text-sm font-bold text-[#5b6078] hover:text-[#14194a]">24 months</Link>
+              <Link href="/sim-only-plans" className="rounded-full px-5 py-2 text-sm font-bold text-[#5b6078] hover:text-[#14194a]">12 months</Link>
               */}
               <span aria-current="true" className="rounded-full bg-[#d10f5b] px-5 py-2 text-sm font-bold text-white">30 days</span>
             </div>

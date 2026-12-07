@@ -63,7 +63,7 @@ interface SearchItem {
 
 const POPULAR_SEARCHES = [
   { label: "Activate my SIM", href: "/activate-your-sim" },
-  { label: "eSIM set-up", href: "/esim-setup-guidance" },
+  { label: "eSIM set-up", href: "/support/esim-setup" },
   { label: "Check coverage", href: "/coverage-checker" },
   { label: "Switch to Zoiko", href: "/switch-and-save" },
 ];
@@ -72,7 +72,7 @@ const SUPPORT_TOPICS: SupportTopicItem[] = [
   {
     title: "SIM & eSIM",
     description: "Activate, set up, replace or fix your SIM.",
-    href: "/esim-setup-guidance",
+    href: "/support/esim-setup",
     highlight: true,
     icon: "sim",
     keywords: "sim esim qr code activate replace lost stolen",
@@ -94,7 +94,7 @@ const SUPPORT_TOPICS: SupportTopicItem[] = [
   {
     title: "Roaming & calls",
     description: "Use your plan in the UK and abroad.",
-    href: "/roaming-and-coverage",
+    href: "/roaming/rates",
     icon: "roaming",
     keywords: "roaming abroad eu travel international calls data pass",
   },
@@ -126,7 +126,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     title: "eSIM set-up",
     description: "A step-by-step guide to install and activate eSIM.",
-    href: "/esim-setup-guidance",
+    href: "/support/esim-setup",
     variant: "pink",
     icon: "esim",
     keywords: "esim setup iphone samsung android qr code",
@@ -134,7 +134,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     title: "Top up your plan",
     description: "Add credit or a data bundle to your account.",
-    href: "/recharge",
+    href: "/top-up",
     variant: "teal",
     icon: "topup",
     keywords: "top up recharge credit data booster bundle",
@@ -161,7 +161,7 @@ const EXTRA_SEARCH_ITEMS: SearchItem[] = [
     title: "Check data not working / troubleshooting",
     description: "Fix common eSIM download, APN, and mobile signal issues.",
     category: "Help & guides",
-    href: "/esim-setup-guidance",
+    href: "/support/esim-setup",
     keywords: "data not working no signal apn troubleshoot fix",
   },
   {
@@ -790,7 +790,7 @@ export function SupportHub() {
                   2
                 </span>
                 <Link
-                  href="/esim-setup-guidance"
+                  href="/support/esim-setup"
                   className="flex-1 text-center flex flex-col items-center hover:opacity-80 transition"
                 >
                   <Wrench

@@ -73,13 +73,13 @@ function CardImage({ src, alt }: { src: string | null; alt: string }) {
 function BlogCard({ post }: { post: BlogListItem }) {
   return (
     <article className="flex h-full flex-col overflow-hidden rounded-2xl border border-gray-100 bg-white shadow-md transition-shadow hover:shadow-lg dark:border-gray-700 dark:bg-gray-800">
-      <Link href={`/blogs/${post.slug}`} className="block">
+      <Link href={`/blog/${post.slug}`} className="block">
         <CardImage src={imageUrl(post.featured_image)} alt={post.title} />
       </Link>
 
       <div className="flex flex-1 flex-col p-5">
         <h2 className="mb-1.5 text-sm font-bold leading-snug text-gray-800 dark:text-white">
-          <Link href={`/blogs/${post.slug}`} className="hover:text-[#e6007e]">
+          <Link href={`/blog/${post.slug}`} className="hover:text-[#e6007e]">
             {post.title}
           </Link>
         </h2>
@@ -96,7 +96,7 @@ function BlogCard({ post }: { post: BlogListItem }) {
         </p>
 
         <Link
-          href={`/blogs/${post.slug}`}
+          href={`/blog/${post.slug}`}
           className="mt-auto block w-full rounded-md bg-[#e6007e] py-2 text-center text-xs font-semibold text-white transition-colors hover:bg-[#c4007a]"
         >
           Read More

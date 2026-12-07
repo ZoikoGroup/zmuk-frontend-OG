@@ -302,7 +302,9 @@ export default function CheckoutPage() {
   const [orderRef, setOrderRef] = useState("");
   const [showThankYou, setShowThankYou] = useState(false);
   // Paid, but the account had no free line slot: the team reviews the order (sim_status "needs_review").
-  const [needsReview, setNeedsReview] = useState(false);
+  // "manual" = refunded and closed by Finance/Operations (V1.4). Never show activation or eSIM steps for either.
+  const [simNote, setSimNote] = useState<"" | "needs_review" | "manual">("");
+  const needsReview = simNote === "needs_review";
   // Optional hint from GET /lines/eligibility/ (capacity). Only a hint; create-intent is the real check.
   const [lineRoom, setLineRoom] = useState<number | null>(null);
   // The cart lives in CartContext (single source of truth). Never read or
@@ -1010,7 +1012,9 @@ export default function CheckoutPage() {
         const sRes = await fetch(`${API_BASE}/api/v1/checkout/order-status/${orderRef}/`);
         if (sRes.ok) {
           const sData = await sRes.json();
-          setNeedsReview(sData?.sim_status === "needs_review");
+          setSimNote(
+            sData?.sim_status === "needs_review" || sData?.sim_status === "manual" ? sData.sim_status : "",
+          );
         }
       } catch { /* leave the normal confirmation */ }
 
@@ -1073,7 +1077,7 @@ export default function CheckoutPage() {
         <p className="mb-8 text-gray-500">Looks like you haven&apos;t added a plan yet.</p>
         <div className="flex flex-col gap-3 sm:flex-row">
           <a
-            href="/plans"
+            href="/sim-only-plans"
             className="inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#e6007e] to-[#A3157A] px-6 py-3.5 text-sm font-extrabold text-white shadow-[0_12px_28px_rgba(230,0,126,0.3)] transition hover:scale-[1.02]"
           >
             Browse SIM plans
@@ -1101,6 +1105,8 @@ export default function CheckoutPage() {
       : checkoutIssue?.code === "GUEST_LINE_LIMIT_EXCEEDED" && checkoutIssue.limit !== undefined
         ? checkoutIssue.limit
         : null;
+  // Guests can't buy an eSIM (V1.4): ask for a login as soon as the basket holds one, before payment.
+  const guestHasEsim = !isLoggedIn && cart.some((i) => i.simTypeKey === "esim" && i._raw?.type !== "product");
   const limitIssueActive =
     checkoutIssue?.code === "LINE_LIMIT_EXCEEDED" || checkoutIssue?.code === "GUEST_LINE_LIMIT_EXCEEDED";
 
@@ -1490,6 +1496,27 @@ export default function CheckoutPage() {
               </div>
             </section>
 
+            {/* Guest with an eSIM in the basket: ask for a login before they reach payment */}
+            {guestHasEsim && !(checkoutIssue?.code === "LOGIN_REQUIRED" && checkoutIssue.reason === "esim") && (
+              <div role="alert" className="rounded-3xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
+                <p className="font-semibold">Log in or create an account to continue with eSIM</p>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <a
+                    href="/login?next=/checkout"
+                    className="rounded-xl bg-[#e6007e] px-4 py-2 text-xs font-bold text-white hover:bg-[#C4006B]"
+                  >
+                    Log in
+                  </a>
+                  <a
+                    href="/login?tab=register&next=/checkout"
+                    className="rounded-xl border border-[#e6007e] px-4 py-2 text-xs font-bold text-[#e6007e] hover:bg-pink-50"
+                  >
+                    Create account
+                  </a>
+                </div>
+              </div>
+            )}
+
             {/* Checkout problems reported by the server (prices, eligibility, availability) */}
             {checkoutIssue && (checkoutIssue.code !== "LOGIN_REQUIRED" || checkoutIssue.reason === "esim") && (
               <div
@@ -1836,12 +1863,14 @@ export default function CheckoutPage() {
           </div>
 
           <h2 className="text-2xl font-bold text-gray-900 mb-1">
-            {needsReview ? "Payment received" : "Order Placed! 🎉"}
+            {simNote === "manual" ? "Order update" : needsReview ? "Payment received" : "Order Placed! 🎉"}
           </h2>
           <p className="text-sm font-medium text-green-600 mb-4">
-            {needsReview
-              ? "Thanks, we've received your payment. Our team is reviewing your order and will contact you shortly."
-              : "Payment successful"}
+            {simNote === "manual"
+              ? "Our team has handled this order. Please check your email or contact support."
+              : needsReview
+                ? "Thanks, we've received your payment. Our team is reviewing your order and will contact you shortly."
+                : "Payment successful"}
           </p>
 
           <div className="border-t border-gray-100 my-4" />

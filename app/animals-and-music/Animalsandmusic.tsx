@@ -1145,7 +1145,7 @@ export default function AnimalsAndMusic() {
               Flexible, great-value plans designed around you.
             </p>
             <Link
-              href="/plans"
+              href="/sim-only-plans"
               className="mt-2 inline-block text-[13px] font-extrabold text-[#c90058] hover:underline"
             >
               View our plans ›

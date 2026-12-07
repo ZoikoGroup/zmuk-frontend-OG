@@ -542,7 +542,7 @@ function Internationalcalls() {
                   </p>
                   {checkedSummary.tone === "abroad" && (
                     <Link
-                      href="/roaming-and-coverage"
+                      href="/roaming/rates"
                       className="mt-1.5 inline-block text-xs font-extrabold text-[#c80f57] underline"
                     >
                       Check roaming &amp; overage rates ›
@@ -672,7 +672,7 @@ function Internationalcalls() {
 
             <div className="pt-4">
               <Link
-                href="/plans"
+                href="/sim-only-plans"
                 className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-full bg-gradient-to-b from-[#e2105c] to-[#c80f57] px-4 text-base font-extrabold text-white shadow-[0_10px_20px_-12px_rgba(200,15,87,0.7)] transition hover:brightness-110"
               >
                 <span>See eligible plans</span>
@@ -785,7 +785,7 @@ function Internationalcalls() {
               </a>
 
               <Link
-                href="/roaming-and-coverage"
+                href="/roaming/rates"
                 className="group flex items-center gap-3 rounded-2xl border border-[#fde6ee] bg-[#fff4f7] p-3.5 transition hover:shadow-sm"
               >
                 <Plane className="h-7 w-7 shrink-0 text-[#c80f57]" />
@@ -881,7 +881,7 @@ function Internationalcalls() {
                   If you call abroad often, a plan with international minutes may suit you better.
                 </p>
                 <Link
-                  href="/plans"
+                  href="/sim-only-plans"
                   className="inline-flex items-center gap-1 pt-1 text-base font-extrabold text-[#c80f57] underline hover:brightness-110"
                 >
                   <span>Check your available plans</span>

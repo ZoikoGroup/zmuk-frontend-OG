@@ -1528,7 +1528,7 @@ export function Switch() {
                   <Info className="w-4 h-4 text-slate-400 shrink-0" />
                   <span>
                     Already a Zoiko customer and want to add credit?{" "}
-                    <Link href="/recharge" className="text-[#E01C5B] font-semibold underline">
+                    <Link href="/top-up" className="text-[#E01C5B] font-semibold underline">
                       Top up your SIM
                     </Link>{" "}
                     instead — it&apos;s a separate journey.
