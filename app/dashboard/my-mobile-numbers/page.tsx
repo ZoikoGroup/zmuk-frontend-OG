@@ -1141,7 +1141,7 @@ export default function MyMobileNumbersPage() {
 
     /* Old local-only version (changed browser state only, no backend), kept for reference:
     if (!currentLine.id) {
-      router.push("/plans");
+      router.push("/sim-only-plans");
       return;
     }
     if (currentLine.status === "Suspended" || currentLine.status === "Paused") {
@@ -1860,7 +1860,7 @@ export default function MyMobileNumbersPage() {
                   <button
                     type="button"
                     onClick={() =>
-                      hasLines ? setComparePlansOpen(true) : router.push("/plans")
+                      hasLines ? setComparePlansOpen(true) : router.push("/sim-only-plans")
                     }
                     className="text-xs font-semibold text-[#E01C5B] hover:underline flex items-center gap-1 flex-shrink-0 cursor-pointer"
                   >
@@ -1902,7 +1902,7 @@ export default function MyMobileNumbersPage() {
                     </div>
                   </div>
                   <Link
-                    href="/roaming-and-coverage"
+                    href="/roaming/rates"
                     className="text-xs font-semibold text-[#E01C5B] hover:underline flex items-center gap-1 flex-shrink-0"
                   >
                     <span>Check service status</span>
@@ -2398,7 +2398,7 @@ export default function MyMobileNumbersPage() {
                 {/* Destination Zone Summary */}
                 <div className="divide-y divide-slate-100 mt-2 text-xs">
                   <Link
-                    href="/roaming-and-coverage"
+                    href="/roaming/rates"
                     className="py-2.5 flex items-center justify-between hover:bg-slate-50/70 px-1 rounded-lg transition"
                   >
                     <div className="flex items-center gap-2.5">
@@ -2422,7 +2422,7 @@ export default function MyMobileNumbersPage() {
                   </Link>
 
                   <Link
-                    href="/roaming-and-coverage"
+                    href="/roaming/rates"
                     className="py-2.5 flex items-center justify-between hover:bg-slate-50/70 px-1 rounded-lg transition"
                   >
                     <div className="flex items-center gap-2.5">

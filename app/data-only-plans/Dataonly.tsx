@@ -187,6 +187,7 @@ function PlanCard({
       >
         Choose this plan <IconArrow />
       </button>
+      {/* "Full plan details" button removed (requested). Kept for reference:
       <button
         type="button"
         onClick={() => setOpen((o) => !o)}
@@ -195,6 +196,7 @@ function PlanCard({
       >
         {open ? "Hide plan details" : "Full plan details"} <IconArrow />
       </button>
+      */}
 
       <label className={`mt-3 flex items-center justify-center gap-2 text-xs font-semibold text-[#5b6078] ${compareDisabled && !compared ? "opacity-50" : "cursor-pointer"}`}>
         <input
@@ -624,9 +626,9 @@ export default function Dataonly() {
           <nav aria-label="Related" className="mt-6 grid divide-[#eceef6] rounded-2xl border border-[#ece9f2] bg-[#fff0f5] text-sm font-bold sm:grid-cols-4 sm:divide-x">
             {[
               { href: "/coverage-checker", label: "Check coverage", icon: <IconSignal /> },
-              { href: "/roaming-and-coverage", label: "Roaming", icon: <IconGlobe /> },
+              { href: "/roaming/rates", label: "Roaming", icon: <IconGlobe /> },
               { href: "/top-up", label: "Top up", icon: <IconRefresh /> },
-              { href: "/business-deals_sim-only-plans", label: "Business data", icon: <IconBriefcase /> },
+              { href: "/business-sim-plans", label: "Business data", icon: <IconBriefcase /> },
             ].map((l) => (
               <Link key={l.href} href={l.href} className="flex items-center justify-center gap-2 px-4 py-4 text-[#14194a] hover:text-[#d10f5b]">
                 <span className="text-[#d10f5b]">{l.icon}</span>{l.label}

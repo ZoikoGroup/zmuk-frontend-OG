@@ -292,7 +292,7 @@ export default function DashboardTopNav({
       desc: "Check EU and international roaming rates",
       keywords: "roaming travel abroad eu international",
       icon: Globe,
-      href: "/roaming-and-coverage",
+      href: "/roaming/rates",
     },
   ];
 

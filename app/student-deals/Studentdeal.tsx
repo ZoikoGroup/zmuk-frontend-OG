@@ -47,7 +47,7 @@ const QUALIFY_STEPS = [
 const GOOD_TO_KNOW = [
   { img: `${IMG}/Students studying together around a table.png`, alt: "Students studying together around a table", title: "Check coverage", desc: "See predicted 4G and 5G coverage at home, on campus and in halls before you choose.", cta: "Check a postcode", href: "/coverage-checker" },
   { img: `${IMG}/A smartphone on a desk.png`, alt: "A smartphone on a desk", title: "Keep your number", desc: "Text PAC to 65075 from your current phone and bring your number with you.", cta: "How switching works", href: "/switch-and-save" },
-  { img: `${IMG}/A person holding a smartphone.png`, alt: "A person holding a smartphone", title: "eSIM or physical SIM", desc: "Get connected on a compatible, unlocked phone with eSIM, or choose a physical SIM.", cta: "Which suits me?", href: "/plans" },
+  { img: `${IMG}/A person holding a smartphone.png`, alt: "A person holding a smartphone", title: "eSIM or physical SIM", desc: "Get connected on a compatible, unlocked phone with eSIM, or choose a physical SIM.", cta: "Which suits me?", href: "/sim-only-plans" },
 ];
 
 const FAQS = [
@@ -328,7 +328,7 @@ export function Studentdeal() {
             Standard prices are shown until you&apos;ve confirmed your student status in your account. Your student price is confirmed before checkout.
           </p>
           <div className="mt-4 text-center">
-            <Link href="/plans" className="inline-flex items-center gap-1 rounded-full border border-[#D6075A] bg-white px-6 py-2.5 text-sm font-bold text-[#D6075A] hover:bg-[#FFF1F5]">
+            <Link href="/sim-only-plans" className="inline-flex items-center gap-1 rounded-full border border-[#D6075A] bg-white px-6 py-2.5 text-sm font-bold text-[#D6075A] hover:bg-[#FFF1F5]">
               Explore all SIM-only plans <ChevronRight size={14} />
             </Link>
           </div>
@@ -685,7 +685,7 @@ function StatusBanner({
 //               while focusing on your studies and social life. Stay connected, stay smart, and stay within your
 //               budget with Zoiko Mobile.
 //             </p>
-//             <button onClick={()=>router.push("/plans")} className="cursor-pointer rounded-md border border-green-600 px-6 py-2.5 text-sm font-semibold text-green-600 transition-colors hover:bg-green-50 dark:hover:bg-gray-700">
+//             <button onClick={()=>router.push("/sim-only-plans")} className="cursor-pointer rounded-md border border-green-600 px-6 py-2.5 text-sm font-semibold text-green-600 transition-colors hover:bg-green-50 dark:hover:bg-gray-700">
 //               Browse Plans Now
 //             </button>
 //           </div>

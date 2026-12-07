@@ -671,7 +671,7 @@ function DevicesList({ variant = "all" }: { variant?: "all" | "refurbished" }) {
             { icon: <ShieldCheck className="w-6 h-6" />, t: "Professionally checked", s: "Thoroughly tested and verified" },
             { icon: <Layers className="w-6 h-6" />, t: "A1 & A2 graded", s: "Clear, fair condition standards" },
             { icon: <FileText className="w-6 h-6" />, t: "Warranty cover", s: "See warranty terms", href: "/terms-and-conditions" },
-            { icon: <Truck className="w-6 h-6" />, t: "UK delivery", s: "See delivery options", href: "/free-delivery" },
+            { icon: <Truck className="w-6 h-6" />, t: "UK delivery", s: "See delivery options", href: "/support/delivery" },
             { icon: <RefreshCw className="w-6 h-6" />, t: "Returns", s: "Read our returns policy", href: "/return-policy" },
           ].map((i) => (
             <div key={i.t} className="flex items-center gap-3">

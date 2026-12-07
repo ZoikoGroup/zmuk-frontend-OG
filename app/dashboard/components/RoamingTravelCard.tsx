@@ -224,7 +224,7 @@ export default function RoamingTravelCard({
       {!hasActivePlan && (
         <div className="mt-2.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-600 text-[11px] flex items-center justify-between">
           <span>No roaming plan active · Check rates below</span>
-          <a href="/roaming-and-coverage" className="font-semibold text-[#E01C5B] hover:underline">
+          <a href="/roaming/rates" className="font-semibold text-[#E01C5B] hover:underline">
             Details
           </a>
         </div>
@@ -237,7 +237,7 @@ export default function RoamingTravelCard({
           return (
             <a
               key={dest.code}
-              href={`/roaming-and-coverage?country=${encodeURIComponent(dest.code)}`}
+              href={`/roaming/rates?country=${encodeURIComponent(dest.code)}`}
               className="py-2.5 px-1 flex items-center justify-between hover:bg-slate-50/80 rounded-xl transition cursor-pointer"
             >
               <div className="flex items-center gap-3">

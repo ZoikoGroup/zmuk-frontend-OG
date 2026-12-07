@@ -1019,7 +1019,7 @@ export default function LatestOffersPage() {
         description: [o.subtitle, o.couponCode ? `Use code ${o.couponCode} at the cart.` : ""].filter(Boolean).join(" "),
         offerId: "",
         graphic: o.discountLabel ? o.discountLabel.replace(" off", "") : o.mechanism === "info" ? "✦" : "%",
-        href: o.ctaHref || "/plans",
+        href: o.ctaHref || "/sim-only-plans",
         ctaLabel: o.ctaLabel || "Choose a plan",
       }));
     const verifiedSlides = verifiedOffers.map((o) => {
@@ -2387,7 +2387,7 @@ export default function LatestOffersPage() {
                           ) : (
                             <button
                               type="button"
-                              onClick={() => router.push(o.ctaHref || "/plans")}
+                              onClick={() => router.push(o.ctaHref || "/sim-only-plans")}
                               className="w-full px-4 py-2.5 rounded-xl bg-[#E01C5B] hover:bg-[#C81650] text-white text-xs font-bold transition cursor-pointer inline-flex items-center justify-center gap-1.5"
                             >
                               <span>{o.ctaLabel || "Choose a plan"}</span>

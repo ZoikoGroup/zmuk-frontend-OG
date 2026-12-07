@@ -2596,7 +2596,7 @@ export default function UsageAndAllowancesPage() {
 
                     <div className="pt-4">
                       <Link
-                        href="/roaming-and-coverage"
+                        href="/roaming/rates"
                         className="inline-flex items-center gap-1 text-xs font-semibold text-[#B8144A] hover:underline"
                       >
                         <span>Full country rates</span>

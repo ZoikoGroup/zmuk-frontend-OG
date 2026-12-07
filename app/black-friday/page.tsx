@@ -944,7 +944,7 @@ export default function BlackFridayPage() {
                     {/* Action Buttons: View Details + Buy this plan */}
                     <div className="mt-8 flex flex-col gap-2.5">
                       {/* <Link
-                        href={plan.slug ? `/plans/${plan.slug}` : "/plans"}
+                        href={plan.slug ? `/plans/${plan.slug}` : "/sim-only-plans"}
                         className={`w-full rounded-full border bg-transparent py-2.5 text-center text-xs sm:text-sm font-bold transition-all cursor-pointer ${
                           isDark
                             ? "border-white/30 text-white hover:bg-white/10"

@@ -194,21 +194,21 @@ const CHOICES_CARDS = [
     description:
       "Compare the options, allowances, contract periods and current prices in one place.",
     cta: "Compare plans",
-    href: "/plans",
+    href: "/sim-only-plans",
     image: "/images/about-us/A desk with a laptop, smartphone, watch and calendar.png",
   },
   {
     title: "Flexible 30-day options",
     description: "Select them where offered for the plan that suits you.",
     cta: "See 30-day plans",
-    href: "/30-day-plan",
+    href: "/sim-only-plans/30-day",
     image: "/images/about-us/A young woman on a sofa using a laptop.png",
   },
   {
     title: "Business mobile",
     description: "Discover mobile options designed for business requirements.",
     cta: "Explore business plans",
-    href: "/business-deals_sim-only-plans",
+    href: "/business-sim-plans",
     image: "/images/about-us/A businesswoman working at her laptop.png",
   },
   {
@@ -232,7 +232,7 @@ const CHOICES_CARDS = [
     description:
       "Check the relevant destinations, plan inclusions and charges before use.",
     cta: "Check destinations",
-    href: "/roaming-and-coverage",
+    href: "/roaming/rates",
     image: "/images/about-us/Friends reading a paper map while sightseeing in a city.png",
   },
 ];
@@ -391,7 +391,7 @@ export default function Aboutus() {
               {/* CTA Buttons */}
               <div className="mt-7 flex flex-wrap items-center gap-4">
                 <Link
-                  href="/plans"
+                  href="/sim-only-plans"
                   className="group inline-flex h-12 items-center justify-center gap-2.5 rounded-full bg-gradient-to-b from-[#E81D62] to-[#C80F55] px-7 text-base font-bold text-white shadow-[0px_10px_24px_-10px_rgba(200,15,85,0.70)] transition-all hover:scale-[1.02] active:scale-[0.98]"
                 >
                   <span>Explore SIM-only plans</span>
@@ -1370,7 +1370,7 @@ export default function Aboutus() {
 
                 <div className="mt-7 flex flex-wrap items-center gap-3.5">
                   <Link
-                    href="/plans"
+                    href="/sim-only-plans"
                     className="group inline-flex h-12 items-center justify-center gap-2 rounded-full bg-white px-7 text-base font-bold text-[#C80F55] shadow-md transition-all hover:scale-[1.02]"
                   >
                     <span>Explore SIM-only plans</span>

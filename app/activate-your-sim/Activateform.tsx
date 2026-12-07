@@ -247,7 +247,7 @@ function InfoCards() {
       title: "Activating an eSIM?",
       text: "Once your order is verified, you'll get your eSIM details securely in MyZoiko, never by email.",
       link: "Learn about eSIM",
-      href: "/esim-setup-guidance",
+      href: "/support/esim-setup",
     },
     {
       icon: <Clock className="w-5 h-5" />,

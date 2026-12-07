@@ -694,7 +694,7 @@ export default function RoamingIncluded() {
                 <span aria-hidden="true">›</span>
               </button>
               <Link
-                href="/roaming-and-coverage"
+                href="/roaming/rates"
                 className="inline-flex min-h-[44px] items-center gap-2 rounded-full border-[1.5px] border-white/85 bg-[#053b39]/45 px-[22px] py-2.5 text-[14px] font-bold text-white backdrop-blur-[6px] transition hover:bg-[#053b39]/65"
               >
                 <span>Explore roaming rates</span>
@@ -1076,7 +1076,7 @@ export default function RoamingIncluded() {
                 </p>
               </div>
               <Link
-                href={`/roaming-and-coverage?country=${selectedDestination.code}`}
+                href={`/roaming/rates?country=${selectedDestination.code}`}
                 className="mt-3 inline-flex items-center gap-1 text-[13px] font-extrabold text-[#c90058] hover:underline"
               >
                 <span>See roaming rates</span>
@@ -1228,7 +1228,7 @@ export default function RoamingIncluded() {
               </div>
 
               <Link
-                href="/plans"
+                href="/sim-only-plans"
                 className="mt-4 flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-full border-[1.5px] border-[#c90058] bg-white px-4 text-[13px] font-extrabold text-[#c90058] transition hover:bg-[#fff1f5]"
               >
                 <span>View all plans</span>
@@ -1359,7 +1359,7 @@ export default function RoamingIncluded() {
               {[
                 {
                   label: "Roaming & Overage Rates",
-                  href: "/roaming-and-coverage",
+                  href: "/roaming/rates",
                 },
                 {
                   label: "International Calling",

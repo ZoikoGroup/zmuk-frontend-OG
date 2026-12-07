@@ -857,7 +857,7 @@ export default function DashboardPage() {
 
     /* Old local-only version (changed browser state only, no backend), kept for reference:
     if (!currentLine.id) {
-      router.push("/plans");
+      router.push("/sim-only-plans");
       return;
     }
     setLines((prev) =>
@@ -1087,7 +1087,7 @@ export default function DashboardPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => router.push("/30-day-plan")}
+                  onClick={() => router.push("/sim-only-plans/30-day")}
                   className="px-3.5 py-1.5 bg-white border border-amber-300 text-amber-800 text-xs font-semibold rounded-xl hover:bg-amber-100 transition cursor-pointer"
                 >
                   Browse Plans
@@ -1366,13 +1366,13 @@ export function SecurityPageOld() {
 
   const dummyPageLinks = [
     { label: "Manage Devices", href: "/devices" },
-    { label: "Roaming & Add-ons", href: "/recharge" },
+    { label: "Roaming & Add-ons", href: "/top-up" },
     { label: "Data Boosters", href: "/data-only-plans" },
     { label: "SIM Swap Request", href: "/sim-check" },
   ];
 
   const bottomNavItems = [
-    { label: "Help & Support", icon: HelpCircle, href: "/help-support" },
+    { label: "Help & Support", icon: HelpCircle, href: "/support" },
     {
       label: "Terms and Conditions",
       icon: ShieldCheck,

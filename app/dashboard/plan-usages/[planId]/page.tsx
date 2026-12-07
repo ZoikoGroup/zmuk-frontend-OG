@@ -281,7 +281,7 @@ export default function PlanUsagesPage() {
                 <div className="flex gap-3 flex-wrap">
                   
                   <Link className="px-3 py-1.5 bg-green-600 text-white text-sm rounded-md hover:bg-green-700 transition-colors"
-                                        href="/plans"
+                                        href="/sim-only-plans"
                                       >
                                         Upgrade Plan
                     </Link>

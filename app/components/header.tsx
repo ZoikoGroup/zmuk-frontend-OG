@@ -101,7 +101,7 @@ export default function Header() {
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (!searchQuery.trim()) return;
-    router.push(`/plans?search=${encodeURIComponent(searchQuery.trim())}`);
+    router.push(`/sim-only-plans?search=${encodeURIComponent(searchQuery.trim())}`);
   };
 
   // Function to open Zovie chatbot widget
@@ -392,7 +392,7 @@ export default function Header() {
 
                   <div className="mt-5 space-y-4">
                     <Link
-                      href="/plans"
+                      href="/sim-only-plans"
                       className="group flex items-center justify-between rounded-xl p-2.5 transition-colors hover:bg-rose-50/50 dark:hover:bg-gray-800/60"
                     >
                       <div className="flex items-center gap-3">
@@ -432,7 +432,7 @@ export default function Header() {
                     </Link> */}
 
                     <Link
-                      href="/30-day-plan"
+                      href="/sim-only-plans/30-day"
                       className="group flex items-center justify-between rounded-xl p-2.5 transition-colors hover:bg-rose-50/50 dark:hover:bg-gray-800/60"
                     >
                       <div className="flex items-center gap-3">
@@ -472,7 +472,7 @@ export default function Header() {
                     </Link>
 
                     <Link
-                      href="/recharge"
+                      href="/top-up"
                       className="group flex items-center justify-between rounded-xl p-2.5 transition-colors hover:bg-rose-50/50 dark:hover:bg-gray-800/60"
                     >
                       <div className="flex items-center gap-3">
@@ -564,7 +564,7 @@ export default function Header() {
                     </Link>
 
                     <Link
-                      href="/business-deals_sim-only-plans"
+                      href="/business-sim-plans"
                       className="group flex items-center justify-between rounded-xl p-2.5 transition-colors hover:bg-rose-50/50 dark:hover:bg-gray-800/60"
                     >
                       <div className="flex items-center gap-3">
@@ -698,7 +698,7 @@ export default function Header() {
                     </p>
 
                     <Link
-                      href="/plans"
+                      href="/sim-only-plans"
                       className="mt-3.5 flex w-full items-center justify-center gap-1.5 rounded-lg bg-rose-600 py-2.5 text-center text-sm font-bold text-white shadow-sm transition-colors hover:bg-[#c8164f]"
                     >
                       <span>View All Plans</span>
@@ -775,7 +775,7 @@ export default function Header() {
                     </Link>
 
                     <Link
-                      href="/plans"
+                      href="/sim-only-plans"
                       className="group flex items-center justify-between rounded-xl p-3 transition-colors hover:bg-rose-50/50 dark:hover:bg-gray-800/60"
                     >
                       <div className="flex items-center gap-4">
@@ -928,7 +928,7 @@ export default function Header() {
 
                   <div className="mt-6 space-y-4">
                     <Link
-                      href="/roaming-and-coverage"
+                      href="/roaming/rates"
                       className="group flex items-center justify-between rounded-xl p-2.5 transition-colors hover:bg-rose-50/50 dark:hover:bg-gray-800/60"
                     >
                       <div className="flex items-center gap-3">
@@ -1029,7 +1029,7 @@ export default function Header() {
                     </Link>
 
                     <Link
-                      href="/plans"
+                      href="/sim-only-plans"
                       className="group flex items-center justify-between rounded-xl p-2.5 transition-colors hover:bg-rose-50/50 dark:hover:bg-gray-800/60"
                     >
                       <div className="flex items-center gap-3">
@@ -1151,7 +1151,7 @@ export default function Header() {
 
                   <div className="mt-6 space-y-4">
                     <Link
-                      href="/business-deals_sim-only-plans"
+                      href="/business-sim-plans"
                       className="group flex items-center justify-between rounded-xl p-2.5 transition-colors hover:bg-rose-50/50 dark:hover:bg-gray-800/60"
                     >
                       <div className="flex items-center gap-3">
@@ -1294,7 +1294,7 @@ export default function Header() {
                     </p>
 
                     <Link
-                      href="/business-deals_sim-only-plans"
+                      href="/business-sim-plans"
                       className="mt-4 inline-flex items-center gap-2 rounded-lg bg-rose-600 px-5 py-2.5 text-xs font-bold text-white shadow-md transition-colors hover:bg-[#c8164f]"
                     >
                       <span>VIEW BUSINESS PLANS</span>
@@ -1605,7 +1605,7 @@ export default function Header() {
                     <div className="h-px w-full bg-gray-200 dark:bg-gray-800" />
 
                     <Link
-                      href="/esim-setup-guidance"
+                      href="/support/esim-setup"
                       className="group flex items-center justify-between rounded-xl p-2 transition-colors hover:bg-rose-50/50 dark:hover:bg-gray-800/60"
                     >
                       <div className="flex items-center gap-2.5">
@@ -1666,7 +1666,7 @@ export default function Header() {
 
                   <div className="mt-5 space-y-3.5">
                     <Link
-                      href="/recharge"
+                      href="/top-up"
                       className="group flex items-center justify-between rounded-xl p-2 transition-colors hover:bg-rose-50/50 dark:hover:bg-gray-800/60"
                     >
                       <div className="flex items-center gap-2.5">
@@ -1926,7 +1926,7 @@ export default function Header() {
               </summary>
               <div className="mt-3 space-y-2 border-t border-gray-200/60 dark:border-gray-700 pt-2 text-sm">
                 <Link
-                  href="/plans"
+                  href="/sim-only-plans"
                   onClick={() => setMobileOpen(false)}
                   className="block py-1 text-gray-700 dark:text-gray-300 hover:text-rose-600 dark:hover:text-rose-400"
                 >
@@ -1940,7 +1940,7 @@ export default function Header() {
                   eSIM Plans
                 </Link>
                 <Link
-                  href="/30-day-plan"
+                  href="/sim-only-plans/30-day"
                   onClick={() => setMobileOpen(false)}
                   className="block py-1 text-gray-700 dark:text-gray-300 hover:text-rose-600 dark:hover:text-rose-400"
                 >
@@ -1954,7 +1954,7 @@ export default function Header() {
                   Data-Only Plans
                 </Link>
                 <Link
-                  href="/recharge"
+                  href="/top-up"
                   onClick={() => setMobileOpen(false)}
                   className="block py-1 text-gray-700 dark:text-gray-300 hover:text-rose-600 dark:hover:text-rose-400 font-medium"
                 >
@@ -1982,7 +1982,7 @@ export default function Header() {
                   Zoiko Saver Deals
                 </Link>
                 <Link
-                  href="/business-deals_sim-only-plans"
+                  href="/business-sim-plans"
                   onClick={() => setMobileOpen(false)}
                   className="block py-1 text-gray-700 dark:text-gray-300 hover:text-rose-600 dark:hover:text-rose-400"
                 >
@@ -2037,7 +2037,7 @@ export default function Header() {
               </summary>
               <div className="mt-3 space-y-2 border-t border-gray-200/60 dark:border-gray-700 pt-2 text-sm">
                 <Link
-                  href="/roaming-and-coverage"
+                  href="/roaming/rates"
                   onClick={() => setMobileOpen(false)}
                   className="block py-1 text-gray-700 dark:text-gray-300 hover:text-rose-600 dark:hover:text-rose-400"
                 >
@@ -2075,7 +2075,7 @@ export default function Header() {
               </summary>
               <div className="mt-3 space-y-2 border-t border-gray-200/60 dark:border-gray-700 pt-2 text-sm">
                 <Link
-                  href="/business-deals_sim-only-plans"
+                  href="/business-sim-plans"
                   onClick={() => setMobileOpen(false)}
                   className="block py-1 text-gray-700 dark:text-gray-300 hover:text-rose-600 dark:hover:text-rose-400"
                 >
@@ -2161,14 +2161,14 @@ export default function Header() {
                   Activate Your SIM
                 </Link>
                 <Link
-                  href="/esim-setup-guidance"
+                  href="/support/esim-setup"
                   onClick={() => setMobileOpen(false)}
                   className="block py-1 text-gray-700 dark:text-gray-300 hover:text-rose-600 dark:hover:text-rose-400"
                 >
                   eSIM Setup Guidance
                 </Link>
                 <Link
-                  href="/recharge"
+                  href="/top-up"
                   onClick={() => setMobileOpen(false)}
                   className="block py-1 text-gray-700 dark:text-gray-300 hover:text-rose-600 dark:hover:text-rose-400"
                 >
@@ -2223,7 +2223,7 @@ export default function Header() {
 // =========================================================================
 // const topLinksOld = [
 //   { label: "Activate Your SIM", href: "/activate-your-sim", highlight: true },
-//   { label: "Top Up", href: "/recharge" },
+//   { label: "Top Up", href: "/top-up" },
 //   { label: "Switch & Save", href: "/switch-and-save" },
 //   { label: "Contact Us", href: "/contact-us" },
 //   { label: "Support", href: "/support" },

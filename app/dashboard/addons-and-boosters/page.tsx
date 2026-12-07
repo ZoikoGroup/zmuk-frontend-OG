@@ -681,7 +681,7 @@ export default function AddonsAndBoostersPage() {
   const redirectToRecharge = !loading && !!rechargeNumberCheck?.isValid;
   useEffect(() => {
     if (redirectToRecharge && rechargeNumberCheck?.formatted) {
-      router.replace(`/recharge?number=${encodeURIComponent(rechargeNumberCheck.formatted.replace(/\s/g, ""))}`);
+      router.replace(`/top-up?number=${encodeURIComponent(rechargeNumberCheck.formatted.replace(/\s/g, ""))}`);
     }
   }, [redirectToRecharge, rechargeNumberCheck?.formatted, router]);
 
@@ -715,7 +715,7 @@ export default function AddonsAndBoostersPage() {
         return;
       }
       setPendingPurchase(null);
-      router.push(`/recharge?number=${encodeURIComponent(check.formatted.replace(/\s/g, ""))}`);
+      router.push(`/top-up?number=${encodeURIComponent(check.formatted.replace(/\s/g, ""))}`);
     } finally {
       setCheckingNumber(false);
     }

@@ -187,7 +187,7 @@ export const HELPFUL_LINKS = [
   { title: "Activate your SIM", desc: "Get set up and start using your plan.", href: "/activate-your-sim" },
   { title: "Manage your account", desc: "Check usage, bills, plans and settings.", href: "/dashboard" },
   { title: "Top up", desc: "Add credit or a data bundle.", href: "/top-up" },
-  { title: "Roaming guidance", desc: "Use your plan abroad and check costs.", href: "/roaming-and-coverage" },
+  { title: "Roaming guidance", desc: "Use your plan abroad and check costs.", href: "/roaming/rates" },
   { title: "Track an order", desc: "See the latest on your device or SIM order.", href: "/dashboard" },
 ];
 

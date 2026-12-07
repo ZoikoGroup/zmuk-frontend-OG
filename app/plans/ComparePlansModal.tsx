@@ -186,7 +186,7 @@ export default function ComparePlansModal<P extends ComparePlan>({
           )}
 
           {/* Plan columns */}
-          <div className="-mx-4 flex snap-x gap-4 overflow-x-auto px-4 pb-2 sm:mx-0 sm:px-0">
+          <div className="-mx-4 flex snap-x gap-4 overflow-x-auto px-4 pb-2 pt-4 sm:mx-0 sm:px-0">
             {plans.map((p) => {
               const isPick = insight?.pickId === p.id && plans.length > 1;
               const bullets = getBullets(p);

@@ -87,7 +87,7 @@ function UnsubscribeContent() {
 
       <div className="flex flex-col gap-3 sm:flex-row sm:justify-center">
         <Link
-          href="/blogs"
+          href="/blog"
           className="rounded-md bg-[#e6007e] px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#c4007a]"
         >
           Back to articles

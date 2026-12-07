@@ -226,7 +226,7 @@ export default function DeviceRecommendations({ currentSlug, brand, price }: { c
               <h2 className="mt-3 text-2xl font-black tracking-tight sm:text-3xl">Pair your phone with a 30-day SIM</h2>
               <p className="mt-1 text-sm text-pink-100/80">No contract, cancel anytime. Pick a plan and get connected from day one.</p>
             </div>
-            <Link href="/30-day-plan" className="inline-flex shrink-0 items-center gap-1 text-sm font-bold text-[#FF8CC6] hover:text-white">
+            <Link href="/sim-only-plans/30-day" className="inline-flex shrink-0 items-center gap-1 text-sm font-bold text-[#FF8CC6] hover:text-white">
               See all 30-day plans <ArrowRight className="h-4 w-4" />
             </Link>
           </div>

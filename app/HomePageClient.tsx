@@ -249,7 +249,7 @@ export default function ZoikoMobileHome() {
   // Travelling Abroad Action
   const handleCheckWhatsIncluded = () => {
     const country = selectedDestination.trim() || "Spain";
-    router.push(`/roaming-and-coverage?country=${encodeURIComponent(country)}`);
+    router.push(`/roaming/rates?country=${encodeURIComponent(country)}`);
   };
 
   // Third-party Coverage Checker Action
@@ -397,7 +397,7 @@ export default function ZoikoMobileHome() {
           
           {/* 1. Personal SIM-only */}
           <Link
-            href="/plans"
+            href="/sim-only-plans"
             className="flex items-center gap-2 sm:gap-3.5 p-2.5 sm:p-4 rounded-xl sm:rounded-[20px] hover:bg-white/80 transition group cursor-pointer border-r border-b lg:border-b-0 border-[#D5EDE2]"
           >
             <div className="text-[#E01C5B] shrink-0 group-hover:scale-105 transition-transform">
@@ -421,7 +421,7 @@ export default function ZoikoMobileHome() {
 
           {/* 2. Business SIM-only */}
           <Link
-            href="/business-deals_sim-only-plans"
+            href="/business-sim-plans"
             className="flex items-center gap-2 sm:gap-3.5 p-2.5 sm:p-4 rounded-xl sm:rounded-[20px] hover:bg-white/80 transition group cursor-pointer border-b lg:border-b-0 lg:border-r border-[#D5EDE2]"
           >
             <div className="text-[#E01C5B] shrink-0 group-hover:scale-105 transition-transform">
@@ -646,7 +646,7 @@ export default function ZoikoMobileHome() {
         ) : filteredPlans.length === 0 ? (
           <div className="py-16 text-center text-slate-500 bg-white rounded-3xl border border-slate-200 p-8">
             <p className="text-base font-semibold">No plans found in this category.</p>
-            <Link href="/plans" className="mt-3 inline-block text-sm font-bold text-[#E01C5B] hover:underline">
+            <Link href="/sim-only-plans" className="mt-3 inline-block text-sm font-bold text-[#E01C5B] hover:underline">
               Browse all plans →
             </Link>
           </div>
@@ -742,13 +742,15 @@ export default function ZoikoMobileHome() {
                         <ChevronRight className="w-4 h-4 stroke-[2.4]" />
                       </button>
 
+                      {/* "Full plan details" link removed (requested). Kept for reference:
                       <Link
-                        href={`/plans?category=${categoryTab}`}
+                        href={`/sim-only-plans?category=${categoryTab}`}
                         className="w-full py-3 px-6 rounded-full bg-white text-[#E01C5B] border border-[#E01C5B] font-extrabold text-base hover:bg-pink-50 transition text-center flex items-center justify-center gap-2 cursor-pointer"
                       >
                         <span>Full plan details</span>
                         <ChevronRight className="w-4 h-4 text-[#E01C5B] stroke-[2.4]" />
                       </Link>
+                      */}
                     </div>
 
                   </div>
@@ -761,7 +763,7 @@ export default function ZoikoMobileHome() {
         {/* Explore All Plans Bar */}
         <div className="relative z-10 mt-12 flex flex-wrap items-center justify-center gap-7">
           <Link
-            href="/plans"
+            href="/sim-only-plans"
             className="px-8 py-3.5 rounded-full bg-white text-[#E01C5B] border-2 border-[#E01C5B] font-extrabold text-lg sm:text-xl hover:bg-pink-50 transition shadow-xs flex items-center gap-2.5 cursor-pointer"
           >
             <User className="w-5 h-5 text-[#E01C5B] stroke-[2.2]" />
@@ -770,7 +772,7 @@ export default function ZoikoMobileHome() {
           </Link>
 
           <div className="flex items-center gap-3.5 text-base font-bold text-[#E01C5B]">
-            <Link href="/business-deals_sim-only-plans" className="hover:underline flex items-center gap-1">
+            <Link href="/business-sim-plans" className="hover:underline flex items-center gap-1">
               <span>Business plans</span>
               <ChevronRight className="w-3.5 h-3.5 stroke-[2.2]" />
             </Link>
@@ -1187,7 +1189,7 @@ export default function ZoikoMobileHome() {
                     Availability to confirm
                   </span>
                 </div>
-                <Link href="/plans" className="text-sm font-extrabold text-[#E01C5B] hover:underline flex items-center gap-1 pt-2">
+                <Link href="/sim-only-plans" className="text-sm font-extrabold text-[#E01C5B] hover:underline flex items-center gap-1 pt-2">
                   <span>Find out more</span>
                   <ChevronRight className="w-4 h-4" />
                 </Link>
@@ -1212,7 +1214,7 @@ export default function ZoikoMobileHome() {
                     SIM-only plans for sole traders and growing teams, with a direct call-back option for multiple lines.
                   </p>
                 </div>
-                <Link href="/business-deals_sim-only-plans" className="text-sm font-extrabold text-[#E01C5B] hover:underline flex items-center gap-1 pt-2">
+                <Link href="/business-sim-plans" className="text-sm font-extrabold text-[#E01C5B] hover:underline flex items-center gap-1 pt-2">
                   <span>Explore business plans</span>
                   <ChevronRight className="w-4 h-4" />
                 </Link>
