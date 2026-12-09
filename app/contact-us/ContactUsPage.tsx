@@ -30,6 +30,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { openChat } from "../components/ChatbotWidget";
+import LostSimHelpPanel from "../components/LostSimHelpPanel";
 import {
   DEFAULT_ENQUIRY_ID,
   ENQUIRY_TYPES,
@@ -282,7 +283,7 @@ export default function ContactUsPage() {
               </span>
               <div>
                 <p className="text-base font-bold text-[#a30f45]">Lost your phone or SIM?</p>
-                <p className="text-sm text-gray-600">Protect your number.</p>
+                <p className="text-sm text-gray-600">Call our team from another phone.</p>
               </div>
             </div>
             <ul className="flex flex-1 flex-wrap items-center gap-x-8 gap-y-2 md:border-l md:border-[#a30f45]/20 md:pl-8">
@@ -298,6 +299,10 @@ export default function ContactUsPage() {
                 </li>
               ))}
             </ul>
+          </div>
+          {/* CT-004: dedicated off-network route for loss/theft (the form below is not instant protection) */}
+          <div className="mt-4">
+            <LostSimHelpPanel />
           </div>
         </div>
       </section>

@@ -1,4 +1,8 @@
 /**
+ * DEPRECATED — DO NOT IMPORT (CT-004 containment handoff).
+ * Simulated outcomes and browser-storage success paths. Nothing imports this file any more;
+ * the real client is `simReplaceApi.ts`. Kept only for reference until backend sign-off.
+ *
  * SIM & eSIM Replacement API Service
  * Implements Closing Task 04 (ZMUK-CT-004) customer flow & data contracts.
  * 

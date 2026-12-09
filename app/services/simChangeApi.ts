@@ -237,10 +237,16 @@ export const cancelRequest = (caseId: string, expected_version: number) =>
     body: { expected_version },
   });
 
-export const confirmReceipt = (caseId: string, iccid: string) =>
+/**
+ * Physical SIM arrived. Since 8 Dec 2026 (CTO decision CT-004 V1.2 §5) the customer no longer types the ICCID:
+ * the number printed on a SIM isn't secret, so it proved nothing. Never ask for or store it.
+ * Old version, kept for reference:
+ *   export const confirmReceipt = (caseId: string, iccid: string) => ... body: { iccid }
+ */
+export const confirmReceipt = (caseId: string) =>
   request<SimChangeCase>(`sim-type-changes/${encodeURIComponent(caseId)}/confirm-receipt/`, {
     method: "POST",
-    body: { iccid },
+    body: { confirm: true },
   });
 
 export const getActivationAccess = (caseId: string) =>

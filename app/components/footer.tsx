@@ -383,7 +383,7 @@ export default function Footer() {
                 </Link>
               </li>
               <li>
-                <Link href={getAuthLink("/dashboard/sim-and-esim/replace")} className="group flex items-center justify-between text-white/70 hover:text-white text-sm transition-colors">
+                <Link href="/lost-or-stolen-sim" className="group flex items-center justify-between text-white/70 hover:text-white text-sm transition-colors">
                   <span>Lost or stolen SIM</span>
                   <ChevronRight className="w-4 h-4 text-white/40 group-hover:text-white transition-colors" />
                 </Link>

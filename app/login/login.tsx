@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
 import { GoogleOAuthProvider, GoogleLogin, type CredentialResponse } from "@react-oauth/google";
 import { validateEmail, validatePassword, validateName } from "../utils/validators";
+import LostSimHelpPanel from "../components/LostSimHelpPanel";
 import { Mail, Lock, Eye, EyeOff, User, ArrowLeft, Heart, Radio, Check, Phone } from "lucide-react";
 
 // ─── CONFIG (PRESERVED ORIGINAL) ─────────────────────────────────────────────
@@ -449,6 +450,11 @@ function LoginInner() {
             <ArrowLeft className="w-3.5 h-3.5" />
             <span>Website</span>
           </Link>
+        </div>
+
+        {/* CT-004: urgent help is reachable BEFORE any sign-in prompt (no login needed, no old handset needed) */}
+        <div className="w-full max-w-[473px] mb-3" role="note">
+          <LostSimHelpPanel />
         </div>
 
         {/* Outer white panel */}

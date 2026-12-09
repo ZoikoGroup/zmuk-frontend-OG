@@ -18,7 +18,7 @@ const SUBJECT_OPTIONS = [
 type SubjectOption = (typeof SUBJECT_OPTIONS)[number] | "";
 
 const emergencies = [
-  { title: "Lost or Stolen Phone", desc: "Call 333 immediately to suspend your service" },
+  { title: "Lost or Stolen Phone", desc: "Contact our team from another phone to request a block on your mobile service" },
   { title: "Network Emergency", desc: "Report critical network issues 24/7" },
   { title: "Fraud Alert", desc: "Report suspicious activity immediately" },
 ];

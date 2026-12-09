@@ -34,9 +34,10 @@ import DashboardSidebar from "../../components/DashboardSidebar";
 import DashboardTopNav from "../../components/DashboardTopNav";
 import {
   BoosterModal,
-  ReportActivityModal,
+  // ReportActivityModal, // replaced by LostStolenModal (real report, CT-004)
   ComparePlansModal,
 } from "../../components/DashboardModals";
+import { LostStolenModal } from "../../components/LostStolen";
 import { getLines, Line } from "../../add-new-number/addLineApi";
 import {
   SimChangeCase,
@@ -122,7 +123,6 @@ function ChangeSimTypeInner() {
 
   // ── Action panels ──
   const [panel, setPanel] = useState<Panel>(null);
-  const [iccidInput, setIccidInput] = useState("");
   const [reportNote, setReportNote] = useState("");
   const [actionError, setActionError] = useState<SimChangeError | null>(null);
 
@@ -326,7 +326,6 @@ function ChangeSimTypeInner() {
       const updated = await fn();
       setActiveCase(updated);
       setPanel(null);
-      setIccidInput("");
       setReportNote("");
       if (okMsg) showToast(okMsg);
     } catch (e) {
@@ -509,7 +508,7 @@ function ChangeSimTypeInner() {
           )}
           {allowed("confirm_receipt") && (
             <button type="button" className={btnPrimary} onClick={() => { setPanel("receipt"); setActionError(null); }}>
-              I&apos;ve received my new SIM
+              Yes, my new SIM has arrived
             </button>
           )}
           {allowed("esim_setup") && (
@@ -548,10 +547,10 @@ function ChangeSimTypeInner() {
             <Headphones className="w-3.5 h-3.5 shrink-0 mt-0.5" />
             <span>
               Phone or SIM lost or stolen?{" "}
-              <Link href={SUPPORT_HREF} className="underline font-semibold">
-                Contact security support
-              </Link>
-              . We can&apos;t block a SIM online yet.
+              <button type="button" onClick={() => setReportOpen(true)} className="underline font-semibold cursor-pointer">
+                Report it here
+              </button>
+              . A report on its own doesn&apos;t bar your SIM: our team confirms the bar with the network.
             </span>
           </p>
         )}
@@ -612,43 +611,37 @@ function ChangeSimTypeInner() {
         )}
 
         {panel === "receipt" && (
-          <form
-            className="mt-4 p-4 rounded-2xl bg-[#F6F7FA] border border-[#ECEFF5] space-y-3"
-            onSubmit={(e) => {
-              e.preventDefault();
-              const val = iccidInput;
-              setIccidInput(""); // never keep the full ICCID after submitting
-              runAction("receipt", () => confirmReceipt(c.case_id, val));
-            }}
-          >
-            <label htmlFor="iccid" className="block text-xs font-semibold text-[#0D1935]">
-              Enter the full SIM number printed on your new card
-            </label>
-            <input
-              id="iccid"
-              inputMode="numeric"
-              autoComplete="off"
-              value={iccidInput}
-              onChange={(e) => setIccidInput(e.target.value)}
-              placeholder="8944 1234 5678 9012 3456"
-              className={inputCls}
-            />
+          <div className="mt-4 p-4 rounded-2xl bg-[#F6F7FA] border border-[#ECEFF5] space-y-3">
+            {/* No ICCID box any more (CTO decision CT-004 V1.2 §5). Old version asked the customer to type the SIM number. */}
+            <p className="text-xs text-[#0D1935] font-semibold">Has your new SIM arrived?</p>
+            <p className="text-xs text-[#3B4A68] leading-5">
+              Confirming isn&apos;t enough on its own to start the swap. Our team also checks the courier&apos;s
+              tracking record before it goes ahead.
+            </p>
+            {c.new_sim_last4 && (
+              <p className="text-xs text-[#3B4A68]">The card we sent ends in {c.new_sim_last4}.</p>
+            )}
             <ErrorBox err={actionError} />
-            {actionError?.code === "RECEIPT_ATTEMPTS_EXCEEDED" && (
+            {actionError?.status === 429 && (
               <Link href={SUPPORT_HREF} className="text-xs underline font-semibold">
                 Please contact support
               </Link>
             )}
             <div className="flex gap-2">
-              <button type="submit" className={btnPrimary} disabled={!iccidInput.trim() || busy === "receipt"}>
+              <button
+                type="button"
+                className={btnPrimary}
+                disabled={busy === "receipt"}
+                onClick={() => runAction("receipt", () => confirmReceipt(c.case_id))}
+              >
                 {busy === "receipt" && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                Confirm I have it
+                Yes, my new SIM has arrived
               </button>
-              <button type="button" className={btnGhost} onClick={() => { setPanel(null); setIccidInput(""); }}>
+              <button type="button" className={btnGhost} onClick={() => setPanel(null)}>
                 Back
               </button>
             </div>
-          </form>
+          </div>
         )}
 
         {panel === "report" && (
@@ -1001,7 +994,8 @@ function ChangeSimTypeInner() {
       </div>
 
       <BoosterModal isOpen={boosterOpen} onClose={() => setBoosterOpen(false)} currentRemainingGb={0} onApplyBooster={() => setBoosterOpen(false)} />
-      <ReportActivityModal isOpen={reportOpen} onClose={() => setReportOpen(false)} onSubmit={() => setReportOpen(false)} />
+      {/* was: <ReportActivityModal isOpen={reportOpen} onClose={() => setReportOpen(false)} onSubmit={() => setReportOpen(false)} /> */}
+      <LostStolenModal isOpen={reportOpen} onClose={() => setReportOpen(false)} />
       <ComparePlansModal
         isOpen={comparePlansOpen}
         onClose={() => setComparePlansOpen(false)}
