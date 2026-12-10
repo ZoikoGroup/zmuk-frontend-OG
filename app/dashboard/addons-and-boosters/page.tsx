@@ -1803,7 +1803,7 @@ export default function AddonsAndBoostersPage() {
                               steps: [
                                 "Premium-rate and international call barring can be toggled directly in your handset Call Settings or by contacting Zoiko Support.",
                                 "You can also set a £0.00 out-of-plan Bill Limit under Spending controls to prevent any out-of-bundle call charges.",
-                                "Need immediate network-level barring? Call 020 7164 6399 or email support@zoikomobile.co.uk.",
+                                "Phone or SIM lost or stolen? Contact our team from another phone on +44 207 164 6399 (Mon–Fri 08:00–20:00, Sat 09:00–17:00 UK time) to request a block on your mobile service. See /lost-or-stolen-sim.",
                               ],
                             })
                           }

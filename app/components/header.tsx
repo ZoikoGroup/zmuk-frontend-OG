@@ -638,7 +638,7 @@ export default function Header() {
                     </a>
 
                     <Link
-                      href="/dashboard/compare-plans"
+                      href="/compare-plans"
                       className="group flex items-center justify-between rounded-xl p-2.5 transition-colors hover:bg-rose-50/50 dark:hover:bg-gray-800/60"
                     >
                       <div className="flex items-center gap-3">

@@ -50,6 +50,7 @@ function RechargeSuccessContent() {
   const [order, setOrder] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [holdMessage, setHoldMessage] = useState(null);
 
   useEffect(() => {
     if (!orderRef) {
@@ -62,6 +63,13 @@ function RechargeSuccessContent() {
       try {
         // Step 1: Try to confirm directly via Stripe session (no CLI needed)
         const confirmData = await confirmBySession(orderRef);
+        // CT-004 security hold (guide §7A): paid, but we can't complete it online. Show the message as sent,
+        // never "successful" or "still processing", and never say why.
+        if (confirmData.code === "SECURITY_HOLD") {
+          setHoldMessage(confirmData.message || "");
+          setLoading(false);
+          return;
+        }
         if (confirmData.success) {
           setOrder(confirmData.order);
           setLoading(false);
@@ -115,6 +123,24 @@ function RechargeSuccessContent() {
               <div className={styles.spinnerLarge} />
               <h3>Processing Payment...</h3>
               <p>Please wait while we confirm your recharge.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (holdMessage !== null) {
+    return (
+      <div className={styles.page}>
+        <div className={styles.container}>
+          <div className={styles.simCard}>
+            <div className={styles.centered} role="alert">
+              <h3>We can&apos;t complete this recharge online</h3>
+              <p>{holdMessage}</p>
+              <a href="/top-up" className={styles.retryBtn}>
+                Back to Recharge
+              </a>
             </div>
           </div>
         </div>

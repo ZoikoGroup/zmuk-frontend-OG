@@ -9,8 +9,8 @@
  *  - this page never logs response bodies
  */
 
-import React, { useCallback, useEffect, useRef, useState } from "react";
-import { useParams } from "next/navigation";
+import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { useParams, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft, Copy, Check, Loader2, Wifi, AlertTriangle, ShieldCheck } from "lucide-react";
 
@@ -22,11 +22,19 @@ import {
   getRequest,
   reportInstalled,
 } from "../../../../../services/simChangeApi";
+import {
+  getReplacement,
+  getReplacementActivationAccess,
+  reportReplacementInstalled,
+} from "../../../../../services/simReplaceApi";
 
 const SUPPORT_HREF = "/dashboard/support";
 
-export default function EsimSetupPage() {
+// `?kind=replacement` serves a "Replace this SIM" eSIM (guide Replace-SIM §7); otherwise a SIM type change.
+function EsimSetupInner() {
   const params = useParams<{ caseId: string }>();
+  const isReplacement = useSearchParams()?.get("kind") === "replacement";
+  const backHref = isReplacement ? "/dashboard/sim-and-esim/replace" : "/dashboard/sim-and-esim/change-type";
   const caseId = Array.isArray(params?.caseId) ? params.caseId[0] : params?.caseId;
 
   const [caseData, setCaseData] = useState<SimChangeCase | null>(null);
@@ -48,14 +56,14 @@ export default function EsimSetupPage() {
     if (!caseId) return;
     (async () => {
       try {
-        setCaseData(await getRequest(caseId));
+        setCaseData(await (isReplacement ? getReplacement(caseId) : getRequest(caseId)));
       } catch (e) {
         setLoadError(e instanceof SimChangeError ? e : null);
       } finally {
         setLoading(false);
       }
     })();
-  }, [caseId]);
+  }, [caseId, isReplacement]);
 
   // Warn before leaving while the one-time details are on screen.
   useEffect(() => {
@@ -80,14 +88,18 @@ export default function EsimSetupPage() {
     setOpening(true);
     setOpenError(null);
     try {
-      setAccess(await getActivationAccess(caseId));
+      setAccess(
+        await (isReplacement
+          ? getReplacementActivationAccess<ActivationAccess>(caseId)
+          : getActivationAccess(caseId))
+      );
       setRevealed(true);
     } catch (e) {
       setOpenError(e instanceof SimChangeError ? e : new SimChangeError(0, "ERROR", "Something went wrong. Please try again."));
     } finally {
       setOpening(false);
     }
-  }, [caseId]);
+  }, [caseId, isReplacement]);
 
   const handleLeave = (e: React.MouseEvent) => {
     if (access && !window.confirm("You won't be able to see these details again. Leave this page?")) {
@@ -109,7 +121,7 @@ export default function EsimSetupPage() {
     if (!caseId) return;
     setInstalling(true);
     try {
-      setCaseData(await reportInstalled(caseId));
+      setCaseData(await (isReplacement ? reportReplacementInstalled(caseId) : reportInstalled(caseId)));
       setInstalled(true);
       setAccess(null); // done — drop the credential
     } catch (e) {
@@ -145,7 +157,7 @@ export default function EsimSetupPage() {
     <div className="min-h-screen bg-[#F0F2F6] font-sans text-[#0D1935] p-4 sm:p-6">
       <div className="max-w-xl mx-auto flex flex-col gap-4">
         <Link
-          href="/dashboard/sim-and-esim/change-type"
+          href={backHref}
           onClick={handleLeave}
           className="inline-flex items-center gap-1.5 text-xs font-bold text-[#E01C5B] hover:underline w-fit"
         >
@@ -179,7 +191,7 @@ export default function EsimSetupPage() {
             <div className="p-3.5 rounded-xl bg-[#F6F7FA] border border-[#ECEFF5] text-sm leading-5" aria-live="polite">
               {caseData.message}
               <div className="mt-2">
-                <Link href="/dashboard/sim-and-esim/change-type" className="underline font-semibold text-xs">
+                <Link href={backHref} className="underline font-semibold text-xs">
                   Back to your request
                 </Link>
               </div>
@@ -322,5 +334,13 @@ export default function EsimSetupPage() {
         </div>
       </div>
     </div>
+  );
+}
+
+export default function EsimSetupPage() {
+  return (
+    <Suspense fallback={null}>
+      <EsimSetupInner />
+    </Suspense>
   );
 }

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { Check, CreditCard, QrCode, Truck, X, Zap } from "lucide-react";
+import { isLoggedIn } from "../utils/auth";
 
 type SimType = "esim" | "psim";
 
@@ -50,6 +51,11 @@ export default function ChooseSimTypeModal({
 }) {
   const [simType, setSimType] = useState<SimType>("psim");
   const [adding, setAdding] = useState(false);
+  // Guests can't buy an eSIM (login required); physical SIMs are fine without an account.
+  const [isGuest] = useState(() => !isLoggedIn());
+  const showEsimLoginNotice = isGuest && simType === "esim";
+  const nextParam =
+    typeof window === "undefined" ? "" : encodeURIComponent(window.location.pathname + window.location.search);
 
   const confirm = () => {
     setAdding(true);
@@ -180,6 +186,23 @@ export default function ChooseSimTypeModal({
             );
           })}
         </div>
+
+        {showEsimLoginNotice && (
+          <div
+            role="status"
+            className="mx-5 mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 sm:mx-6"
+          >
+            You need to be logged in to buy an eSIM.{" "}
+            <a href={`/login?next=${nextParam}`} className="font-bold underline">
+              Log in
+            </a>{" "}
+            or{" "}
+            <a href={`/login?tab=register&next=${nextParam}`} className="font-bold underline">
+              create an account
+            </a>
+            . Or choose pSIM, which doesn&apos;t need an account.
+          </div>
+        )}
 
         {/* Actions */}
         <div className="flex flex-col-reverse gap-3 border-t border-gray-100 bg-gray-50/70 px-5 py-4 sm:flex-row sm:items-center sm:justify-end sm:px-6">

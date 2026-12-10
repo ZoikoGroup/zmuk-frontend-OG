@@ -1,145 +1,182 @@
 "use client";
 
-import React, { useState, useEffect, useMemo } from "react";
+/**
+ * Replace this SIM — FRONTEND_GUIDE_Replace-SIM-and-Lost-Stolen (CT-004).
+ *
+ * This replaces the old fake flow (invented case numbers, tracking numbers, prices, a verification
+ * code that was never checked, and dummy customer data). Rules followed here:
+ *  - status text = the backend `message`; buttons only from `allowed_actions`
+ *  - reasons shown from the options call: `available` -> form, `requires_assistance` -> contact route,
+ *    otherwise the first `blocked_reasons[].message`
+ *  - nothing about these cases goes in storage / URLs / logs; no ICCID is ever asked for
+ *  - Idempotency-Key on create (reused on retry); polling at most every 30 s while the page is visible
+ *  - the "Report lost or stolen" entry and the contact route are always on screen
+ */
+
+import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
-  ShieldCheck,
-  AlertCircle,
-  CheckCircle2,
-  Clock,
-  Smartphone,
-  Cpu,
-  Truck,
-  QrCode,
-  MapPin,
-  Lock,
-  ArrowRight,
-  ArrowLeft,
-  Check,
-  ChevronRight,
   AlertTriangle,
-  FileText,
-  Mail,
-  KeyRound,
-  X,
-  Loader2,
-  PhoneOff,
-  RefreshCw,
+  ArrowLeft,
+  CheckCircle2,
+  ChevronRight,
+  Headphones,
   Info,
+  Loader2,
+  RefreshCw,
+  ShieldAlert,
+  Smartphone,
+  Truck,
 } from "lucide-react";
 
 import DashboardSidebar from "../../components/DashboardSidebar";
 import DashboardTopNav from "../../components/DashboardTopNav";
+import { BoosterModal, ComparePlansModal } from "../../components/DashboardModals";
+import { ContactRouteBox, IncidentBanners, LostStolenModal } from "../../components/LostStolen";
+import { getLines, Line } from "../../add-new-number/addLineApi";
 import {
-  BoosterModal,
-  ReportActivityModal,
-  ComparePlansModal,
-} from "../../components/DashboardModals";
-
+  OFF_TRACK_STATUSES,
+  PHYSICAL_SUBSTEP,
+  ESIM_SUBSTEP,
+  CONSENT_TEXT,
+  SimChangeError,
+  TRACKER_STEPS,
+  trackerStep,
+} from "../../../services/simChangeApi";
 import {
-  fetchLineSimInfo,
-  fetchReplacementQuote,
-  submitReplacementOrder,
-  submitEmergencyLossReport,
-  LineSimInfo,
-  ReplacementReason,
-  SimReplacementQuote,
-  ReplacementCaseStatus,
-  LossReportResponse,
-} from "../../../services/simReplacementApi";
+  REASON_LABEL,
+  ReplacementAddress,
+  ReplacementCase,
+  ReplacementDevice,
+  ReplacementOptions,
+  ReplacementQuote,
+  ReplacementReasonKey,
+  ReplacementReasonOption,
+  cancelReplacement,
+  confirmReplacement,
+  confirmReplacementReceipt,
+  createReplacement,
+  getReplacement,
+  getReplacementOptions,
+  listReplacements,
+  newReplacementKey,
+  postReplacementQuote,
+  reportReplacementInstalled,
+  reportReplacementUnauthorised,
+} from "../../../services/simReplaceApi";
 
-export default function ReplaceSimPage() {
+const POLL_MS = 30_000;
+const SUPPORT_HREF = "/dashboard/support";
+
+type Panel = "confirm" | "cancel" | "receipt" | "report" | null;
+
+const card =
+  "p-5 sm:p-6 bg-white rounded-[20px] border border-[#E5E8EF] shadow-[0px_2px_8px_0px_rgba(18,27,52,0.03)]";
+const btnPrimary =
+  "px-4 py-2.5 rounded-xl bg-[#E01C5B] hover:bg-[#c8164f] text-white text-xs font-bold transition cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed inline-flex items-center justify-center gap-1.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0D1935]";
+const btnGhost =
+  "px-4 py-2.5 rounded-xl border border-slate-200 hover:bg-slate-50 text-[#0D1935] text-xs font-semibold transition cursor-pointer disabled:opacity-50 inline-flex items-center justify-center gap-1.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0D1935]";
+const inputCls =
+  "w-full px-3 py-2 rounded-xl border border-slate-200 text-sm text-[#0D1935] focus:outline-none focus:border-[#E01C5B]";
+
+const EMPTY_ADDRESS: ReplacementAddress = { line1: "", line2: "", town: "", county: "", postcode: "" };
+
+function formatLineNumber(msisdn?: string | null): string {
+  if (!msisdn) return "Number pending";
+  let s = String(msisdn).replace(/\D/g, "");
+  if (s.startsWith("44")) s = "0" + s.slice(2);
+  if (s.length === 11 && s.startsWith("0")) return `${s.slice(0, 5)} ${s.slice(5)}`;
+  return String(msisdn);
+}
+
+function toError(e: unknown): SimChangeError {
+  return e instanceof SimChangeError
+    ? e
+    : new SimChangeError(0, "ERROR", "Something went wrong. Please try again.");
+}
+
+function ErrorBox({ err }: { err: SimChangeError | null }) {
+  if (!err) return null;
+  return (
+    <div role="alert" className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-800 leading-5">
+      <p className="font-semibold">{err.message}</p>
+      {err.correlationId && <p className="mt-0.5 text-red-700/80">Reference: {err.correlationId}</p>}
+      {err.status === 503 && <p className="mt-0.5">Please try again later.</p>}
+    </div>
+  );
+}
+
+function Check({
+  label,
+  checked,
+  onChange,
+}: {
+  label: string;
+  checked: boolean;
+  onChange: (v: boolean) => void;
+}) {
+  return (
+    <label className="flex items-center gap-2.5 text-sm text-[#0D1935] cursor-pointer">
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onChange(e.target.checked)}
+        className="w-4 h-4 accent-[#E01C5B]"
+      />
+      <span>{label}</span>
+    </label>
+  );
+}
+
+function ReplaceSimInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  // ── Layout & Nav State ──
+  // ── Layout & nav ──
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
   const [sidebarTab, setSidebarTab] = useState("sim-esim");
   const [navSearch, setNavSearch] = useState("");
   const [userName, setUserName] = useState("Account Holder");
-  const [userRole, setUserRole] = useState("Primary subscriber");
-  const [unreadNotifications, setUnreadNotifications] = useState(0);
-
-  // Modals
   const [boosterOpen, setBoosterOpen] = useState(false);
-  const [reportOpen, setReportOpen] = useState(false);
   const [comparePlansOpen, setComparePlansOpen] = useState(false);
+  const [lostOpen, setLostOpen] = useState(false);
+  const [incidentRefresh, setIncidentRefresh] = useState(0);
 
-  // ── Stepper State (Step 1 to 4) ──
-  // 1: Reason -> 2: Verify Identity -> 3: Details & Confirmation -> 4: Case Tracker
-  const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4>(1);
+  // ── Lines ──
+  const [lines, setLines] = useState<Line[]>([]);
+  const [lineId, setLineId] = useState("");
+  const [linesLoading, setLinesLoading] = useState(true);
+  const [linesFailed, setLinesFailed] = useState(false);
 
-  // Line & Quote Data
-  const [isLoading, setIsLoading] = useState(true);
-  const [lineInfo, setLineInfo] = useState<LineSimInfo | null>(null);
-  const [quote, setQuote] = useState<SimReplacementQuote | null>(null);
+  // ── Options / case ──
+  const [options, setOptions] = useState<ReplacementOptions | null>(null);
+  const [optionsLoading, setOptionsLoading] = useState(false);
+  const [optionsError, setOptionsError] = useState<SimChangeError | null>(null);
+  const [activeCase, setActiveCase] = useState<ReplacementCase | null>(null);
+  const [pastCases, setPastCases] = useState<ReplacementCase[]>([]);
 
-  // Form selections
-  const [selectedReason, setSelectedReason] = useState<ReplacementReason | "">("");
-  const [customReasonNotes, setCustomReasonNotes] = useState("");
+  // ── Request form ──
+  const [selectedReason, setSelectedReason] = useState<ReplacementReasonKey | "">("");
+  const [device, setDevice] = useState<ReplacementDevice>({});
+  const [address, setAddress] = useState<ReplacementAddress>(EMPTY_ADDRESS);
+  const [quote, setQuote] = useState<ReplacementQuote | null>(null);
+  const [consent, setConsent] = useState(false);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [formError, setFormError] = useState<SimChangeError | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const idemRef = useRef<{ key: string; sig: string } | null>(null);
 
-  // Verification State
-  const [verificationCode, setVerificationCode] = useState("");
-  const [isVerifying, setIsVerifying] = useState(false);
-  const [verificationError, setVerificationError] = useState("");
-  const [codeSent, setCodeSent] = useState(false);
+  // ── Case action panels ──
+  const [panel, setPanel] = useState<Panel>(null);
+  const [reportNote, setReportNote] = useState("");
+  const [actionError, setActionError] = useState<SimChangeError | null>(null);
 
-  // Confirmation & Address State
-  const [addressLine1, setAddressLine1] = useState("");
-  const [addressLine2, setAddressLine2] = useState("");
-  const [addressCity, setAddressCity] = useState("");
-  const [addressPostcode, setAddressPostcode] = useState("");
-  const [selectedDeliveryId, setSelectedDeliveryId] = useState("royal_mail_1st");
-  const [confirmTerms, setConfirmTerms] = useState(false);
-  const [isSubmitting, setIsSubmitting] = useState(false);
-
-  // Order Outcome
-  const [createdCase, setCreatedCase] = useState<ReplacementCaseStatus | null>(null);
-
-  // Emergency Loss Barring Modal
-  const [lossModalOpen, setLossModalOpen] = useState(false);
-  const [isBarring, setIsBarring] = useState(false);
-  const [barResult, setBarResult] = useState<LossReportResponse | null>(null);
-
-  // Toast
-  const [toast, setToast] = useState<{ msg: string; type: "success" | "info" } | null>(null);
-  const showToast = (msg: string, type: "success" | "info" = "success") => {
-    setToast({ msg, type });
+  const [toast, setToast] = useState<string | null>(null);
+  const showToast = (msg: string) => {
+    setToast(msg);
     setTimeout(() => setToast(null), 3500);
   };
-
-  // Load line info & user profile
-  useEffect(() => {
-    const rawUser = typeof window !== "undefined" ? localStorage.getItem("zoiko_user") : null;
-    if (rawUser) {
-      try {
-        const u = JSON.parse(rawUser);
-        if (u.first_name || u.username) {
-          setUserName(`${u.first_name || u.username} ${u.last_name || ""}`.trim());
-        }
-      } catch {}
-    }
-
-    const lineParam = searchParams?.get("line") || "";
-    fetchLineSimInfo(lineParam).then((info) => {
-      setLineInfo(info);
-      setAddressLine1(info.deliveryAddress.line1);
-      setAddressLine2(info.deliveryAddress.line2 || "");
-      setAddressCity(info.deliveryAddress.city);
-      setAddressPostcode(info.deliveryAddress.postcode);
-      setIsLoading(false);
-    });
-  }, [searchParams]);
-
-  // When reason changes, fetch live quote
-  useEffect(() => {
-    if (lineInfo && selectedReason) {
-      fetchReplacementQuote(lineInfo.lineId, lineInfo.simType, selectedReason).then((q) => {
-        setQuote(q);
-      });
-    }
-  }, [lineInfo, selectedReason]);
 
   const handleLogout = () => {
     localStorage.removeItem("zoiko_token");
@@ -147,861 +184,921 @@ export default function ReplaceSimPage() {
     router.push("/login");
   };
 
-  // Step 1: Proceed to Verify
-  const handleProceedToVerify = () => {
-    if (!selectedReason) {
-      showToast("Please select a reason for your SIM replacement.", "info");
-      return;
-    }
-    setCodeSent(true);
-    setCurrentStep(2);
-  };
+  // ── Load user name + lines (+ a case opened from a lost/stolen banner) ──
+  useEffect(() => {
+    (async () => {
+      await null; // state is set after this point, not synchronously in the effect body
+      try {
+        const raw = localStorage.getItem("zoiko_user");
+        if (raw) {
+          const u = JSON.parse(raw);
+          if (u.first_name || u.username) {
+            setUserName(`${u.first_name || u.username} ${u.last_name || ""}`.trim());
+          }
+        }
+      } catch {}
 
-  // Step 2: Handle Verify
-  const handleVerifyIdentity = (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!verificationCode || verificationCode.trim().length < 4) {
-      setVerificationError("Please enter the 6-digit verification code sent to your email.");
-      return;
-    }
-    setVerificationError("");
-    setIsVerifying(true);
-
-    setTimeout(() => {
-      setIsVerifying(false);
-      showToast("Identity verified successfully.", "success");
-      setCurrentStep(3);
-    }, 600);
-  };
-
-  // Step 3: Confirm Replacement Order
-  const handleConfirmOrder = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!lineInfo || !selectedReason) return;
-
-    if (lineInfo.simType === "physical") {
-      if (!addressLine1.trim() || !addressCity.trim() || !addressPostcode.trim()) {
-        showToast("Please provide a complete UK delivery address.", "info");
-        return;
+      try {
+        const data = await getLines();
+        const l = Array.isArray(data?.lines) ? data.lines : [];
+        setLines(l);
+        const param = searchParams?.get("line") || "";
+        const pick = l.find((x) => x.id === param) || l.find((x) => x.status === "active") || l[0];
+        setLineId(pick?.id || "");
+        setLinesFailed(l.length === 0);
+      } catch {
+        setLines([]);
+        setLinesFailed(true);
+      } finally {
+        setLinesLoading(false);
       }
-    }
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-    if (!confirmTerms) {
-      showToast("Please confirm that you authorize this SIM replacement.", "info");
-      return;
-    }
+  const resetForm = () => {
+    setSelectedReason("");
+    setDevice({});
+    setAddress(EMPTY_ADDRESS);
+    setQuote(null);
+    setConsent(false);
+    setFormError(null);
+    setFieldErrors({});
+    setPanel(null);
+    setActionError(null);
+    idemRef.current = null;
+  };
 
-    setIsSubmitting(true);
+  const loadOptions = useCallback(
+    async (id: string, caseParam?: string) => {
+      if (!id) return;
+      await null; // keeps the state resets below out of the calling effect's synchronous body
+      setOptionsLoading(true);
+      setOptionsError(null);
+      setActiveCase(null);
+      resetForm();
+      try {
+        const opts = await getReplacementOptions(id);
+        setOptions(opts);
+        const wanted = caseParam || opts.open_case_id;
+        if (wanted) {
+          try {
+            setActiveCase(await getReplacement(wanted));
+          } catch {}
+        }
+      } catch (e) {
+        setOptions(null);
+        setOptionsError(toError(e));
+      } finally {
+        setOptionsLoading(false);
+      }
+      listReplacements()
+        .then((r) => setPastCases(r.slice(0, 20)))
+        .catch(() => setPastCases([]));
+    },
+    []
+  );
+
+  useEffect(() => {
+    if (lineId) void Promise.resolve().then(() => loadOptions(lineId, searchParams?.get("case") || undefined));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lineId, loadOptions]);
+
+  // ── Poll the open case (≤ every 30 s, only while visible) ──
+  const caseId = activeCase?.case_id;
+  const caseIsTerminal = activeCase && ["CLOSED", "CANCELLED", "FAILED"].includes(activeCase.status);
+  useEffect(() => {
+    if (!caseId || caseIsTerminal) return;
+    const t = setInterval(async () => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      try {
+        setActiveCase(await getReplacement(caseId));
+      } catch {}
+    }, POLL_MS);
+    return () => clearInterval(t);
+  }, [caseId, caseIsTerminal]);
+
+  // ── Form helpers ──
+  const currentType = options?.current_type;
+  const deviceReady =
+    currentType === "esim"
+      ? Boolean(device.device_esim_compatible && device.device_unlocked && device.wifi_available)
+      : currentType === "psim"
+      ? Boolean(device.device_takes_physical_sim)
+      : false;
+  const deviceBody = (): ReplacementDevice =>
+    currentType === "esim"
+      ? { device_esim_compatible: true, device_unlocked: true, wifi_available: true }
+      : { device_takes_physical_sim: true };
+
+  const onDeviceChange = (patch: ReplacementDevice) => {
+    setDevice((d) => ({ ...d, ...patch }));
+    setQuote(null);
+    setConsent(false);
+  };
+  const onAddressChange = (patch: Partial<ReplacementAddress>) => {
+    setAddress((a) => ({ ...a, ...patch }));
+    setFieldErrors({});
+  };
+
+  const handleGetQuote = async () => {
+    if (!options || !selectedReason || !deviceReady) return;
+    setBusy("quote");
+    setFormError(null);
     try {
-      const payload = {
-        lineId: lineInfo.lineId,
-        reason: selectedReason,
-        reasonNotes: customReasonNotes,
-        deliveryAddress: {
-          line1: addressLine1,
-          line2: addressLine2,
-          city: addressCity,
-          postcode: addressPostcode,
-        },
-        deliveryOptionId: selectedDeliveryId,
-        verificationMethod: "email_otp" as const,
-        verificationCode,
-        idempotencyKey: `ZM-IDEMP-${Date.now()}`,
-      };
-
-      const res = await submitReplacementOrder(lineInfo.lineId, payload);
-      setCreatedCase(res);
-      setCurrentStep(4);
-      showToast("SIM replacement order successfully submitted!", "success");
-    } catch {
-      showToast("Failed to place replacement request. Please try again.", "info");
+      setQuote(await postReplacementQuote(options.line_id, selectedReason, deviceBody()));
+    } catch (e) {
+      setFormError(toError(e));
     } finally {
-      setIsSubmitting(false);
+      setBusy(null);
     }
   };
 
-  // Emergency Loss Barring Action
-  const handleExecuteEmergencyBar = async () => {
-    if (!lineInfo) return;
-    setIsBarring(true);
+  const handleCreate = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!options || !selectedReason || !quote || !consent) return;
+
+    const body = {
+      reason: selectedReason,
+      device: deviceBody(),
+      quote, // the signed quote, unchanged
+      consent: { accepted: true as const, wording_version: quote.consent_wording_version },
+      ...(currentType === "psim" ? { delivery_address: address } : {}),
+    };
+
+    // One key per form session; a changed form gets a new key (retries reuse it).
+    const sig = JSON.stringify(body);
+    if (!idemRef.current || idemRef.current.sig !== sig) {
+      idemRef.current = { key: newReplacementKey(), sig };
+    }
+
+    setBusy("create");
+    setFormError(null);
+    setFieldErrors({});
     try {
-      const res = await submitEmergencyLossReport(lineInfo.lineId, {
-        incidentType: selectedReason === "stolen" ? "stolen_phone" : "lost_sim",
-        notes: customReasonNotes || "Customer initiated urgent line suspension.",
-      });
-      setBarResult(res);
-      showToast("Line has been secured and suspended on the network.", "success");
-    } catch {
-      showToast("Could not contact network provider. Please call support immediately.", "info");
+      const created = await createReplacement(options.line_id, body, idemRef.current.key);
+      setActiveCase(created);
+      listReplacements()
+        .then((r) => setPastCases(r.slice(0, 20)))
+        .catch(() => {});
+    } catch (err) {
+      const se = toError(err);
+      if (se.code === "INVALID_ADDRESS" && se.errors) setFieldErrors(se.errors);
+      if (se.code === "QUOTE_EXPIRED" || se.code === "QUOTE_CHANGED" || se.code === "CONSENT_OUTDATED") {
+        setQuote(null);
+        setConsent(false);
+      }
+      if (se.code === "IDEMPOTENCY_KEY_REUSED") idemRef.current = null;
+      setFormError(se);
     } finally {
-      setIsBarring(false);
+      setBusy(null);
     }
   };
 
-  const isEsim = lineInfo?.simType === "esim";
+  // ── Case actions ──
+  const runAction = async (name: string, fn: () => Promise<ReplacementCase>, okMsg?: string) => {
+    setBusy(name);
+    setActionError(null);
+    try {
+      const updated = await fn();
+      setActiveCase(updated);
+      setPanel(null);
+      setReportNote("");
+      if (okMsg) showToast(okMsg);
+    } catch (e) {
+      const se = toError(e);
+      if (se.code === "CASE_CHANGED" && activeCase) {
+        try {
+          setActiveCase(await getReplacement(activeCase.case_id));
+        } catch {}
+      }
+      setActionError(se);
+    } finally {
+      setBusy(null);
+    }
+  };
 
+  const refreshCase = async () => {
+    if (!activeCase) return;
+    setBusy("refresh");
+    try {
+      setActiveCase(await getReplacement(activeCase.case_id));
+    } catch (e) {
+      setActionError(toError(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const allowed = (a: string) => Boolean(activeCase?.allowed_actions?.includes(a as never));
+  const currentLine = lines.find((l) => l.id === lineId) || null;
+  const contact = options?.contact;
+
+  // ───────────────────────── Reasons (no open case) ─────────────────────────
+  const renderReasons = () => {
+    if (!options) return null;
+    const reasons = options.reasons || [];
+    const anyAvailable = reasons.some((r) => r.available);
+    const reasonHelp = (r: ReplacementReasonOption) => {
+      if (r.available) return null;
+      const first = r.blocked_reasons?.[0]?.message;
+      return (
+        <>
+          {r.requires_assistance && (
+            <p className="font-semibold text-[#0D1935]">Contact us to arrange a replacement.</p>
+          )}
+          {first && <p>{first}</p>}
+        </>
+      );
+    };
+
+    return (
+      <div className={`${card} space-y-4`}>
+        <div>
+          <h2 className="text-lg font-bold text-[#0D1935]">Replace this SIM</h2>
+          <p className="mt-1 text-xs text-[#5E6E8C] leading-5">
+            You&apos;ll get a new SIM of the same type ({options.current_type === "esim" ? "eSIM" : "physical SIM"}).
+            You keep your number and plan.
+          </p>
+          <p className="mt-1 text-xs text-[#5E6E8C]">{options.msisdn_masked}</p>
+        </div>
+
+        {options.mode === "off" && (
+          <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2 leading-5">
+            <Info className="w-4 h-4 shrink-0 mt-0.5" />
+            Replacement SIMs can&apos;t be requested online right now. Please contact us.
+          </div>
+        )}
+
+        {!options.replacement_stock_available && anyAvailable && (
+          <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2 leading-5">
+            <Info className="w-4 h-4 shrink-0 mt-0.5" />
+            Replacement SIMs are limited right now; our team will contact you.
+          </div>
+        )}
+
+        <ul className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {reasons.map((r) => {
+            const label = REASON_LABEL[r.reason] || { title: r.reason, desc: "" };
+            const selected = selectedReason === r.reason;
+            return (
+              <li
+                key={r.reason}
+                className={`p-4 rounded-xl border-2 flex flex-col gap-2 ${
+                  selected ? "border-[#E01C5B] bg-pink-50/20" : "border-slate-200 bg-white"
+                }`}
+              >
+                <p className="text-sm font-bold text-[#0D1935]">{label.title}</p>
+                <p className="text-xs text-slate-500 leading-4">{label.desc}</p>
+                {r.available ? (
+                  <button
+                    type="button"
+                    className={`${btnPrimary} w-fit mt-1`}
+                    aria-pressed={selected}
+                    onClick={() => {
+                      setSelectedReason(r.reason);
+                      setQuote(null);
+                      setConsent(false);
+                      setFormError(null);
+                    }}
+                  >
+                    {selected ? "Selected" : "Request a replacement"}
+                  </button>
+                ) : (
+                  <div className="text-xs text-[#3B4A68] leading-5 space-y-1 mt-1">{reasonHelp(r)}</div>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+
+        {options.open_case_id && !activeCase && (
+          <button
+            type="button"
+            className={btnPrimary}
+            onClick={async () => {
+              try {
+                setActiveCase(await getReplacement(options.open_case_id!));
+              } catch (e) {
+                setFormError(toError(e));
+              }
+            }}
+          >
+            View your open request
+          </button>
+        )}
+
+        {/* Lost / stolen / other are arranged by our team: the contact route stays on screen. */}
+        {(!anyAvailable || reasons.some((r) => !r.available && r.requires_assistance)) && (
+          <ContactRouteBox contact={contact} />
+        )}
+      </div>
+    );
+  };
+
+  // ───────────────────────── Request form (reason chosen) ─────────────────────────
+  const renderForm = () => {
+    if (!options || !selectedReason) return null;
+    const isEsim = options.current_type === "esim";
+    return (
+      <form onSubmit={handleCreate} className={`${card} space-y-5`}>
+        <div>
+          <h2 className="text-lg font-bold text-[#0D1935]">Request a replacement</h2>
+          <p className="mt-1 text-xs text-[#5E6E8C]">{REASON_LABEL[selectedReason]?.title}</p>
+        </div>
+
+        <fieldset className="space-y-2">
+          <legend className="text-xs font-bold text-[#0D1935] uppercase tracking-wider mb-1">About your phone</legend>
+          {isEsim ? (
+            <>
+              <Check label="My phone supports eSIM" checked={!!device.device_esim_compatible} onChange={(v) => onDeviceChange({ device_esim_compatible: v })} />
+              <Check label="My phone is unlocked" checked={!!device.device_unlocked} onChange={(v) => onDeviceChange({ device_unlocked: v })} />
+              <Check label="I have Wi-Fi available" checked={!!device.wifi_available} onChange={(v) => onDeviceChange({ wifi_available: v })} />
+            </>
+          ) : (
+            <Check label="My phone takes a physical SIM" checked={!!device.device_takes_physical_sim} onChange={(v) => onDeviceChange({ device_takes_physical_sim: v })} />
+          )}
+        </fieldset>
+
+        {!isEsim && (
+          <fieldset className="space-y-3">
+            <legend className="text-xs font-bold text-[#0D1935] uppercase tracking-wider mb-1">UK delivery address</legend>
+            <p className="text-[11px] text-[#5E6E8C]">
+              We only deliver to UK addresses. A new address gets an extra security check, so it may take longer.
+            </p>
+            {(
+              [
+                ["line1", "Address line 1"],
+                ["line2", "Address line 2 (optional)"],
+                ["town", "Town / city"],
+                ["county", "County (optional)"],
+                ["postcode", "Postcode"],
+              ] as const
+            ).map(([k, label]) => (
+              <div key={k}>
+                <label htmlFor={`addr-${k}`} className="block text-xs font-semibold text-[#0D1935] mb-1">
+                  {label}
+                </label>
+                <input
+                  id={`addr-${k}`}
+                  value={address[k]}
+                  autoComplete="off"
+                  onChange={(e) => onAddressChange({ [k]: e.target.value })}
+                  aria-invalid={fieldErrors[k] ? true : undefined}
+                  className={inputCls}
+                />
+                {fieldErrors[k] && (
+                  <p role="alert" className="mt-1 text-xs text-red-700">
+                    {fieldErrors[k]}
+                  </p>
+                )}
+              </div>
+            ))}
+          </fieldset>
+        )}
+
+        {!quote ? (
+          <div>
+            <button type="button" className={btnPrimary} disabled={!deviceReady || busy === "quote"} onClick={handleGetQuote}>
+              {busy === "quote" && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              Continue
+            </button>
+            {!deviceReady && (
+              <p className="mt-2 text-[11px] text-[#5E6E8C]">Please answer the questions above to continue.</p>
+            )}
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <div className="p-4 rounded-2xl bg-[#F6F7FA] border border-[#ECEFF5] space-y-2">
+              <p className="text-xs font-semibold text-[#0D1935]">{quote.charge.message}</p>
+              {quote.requirements.length > 0 && (
+                <ul className="list-disc list-inside text-xs text-[#3B4A68] space-y-0.5">
+                  {quote.requirements.map((r) => (
+                    <li key={r}>{r}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+
+            <label className="flex items-start gap-2.5 text-xs text-[#0D1935] leading-5 cursor-pointer">
+              <input
+                type="checkbox"
+                checked={consent}
+                onChange={(e) => setConsent(e.target.checked)}
+                className="mt-1 w-4 h-4 accent-[#E01C5B]"
+              />
+              <span>{CONSENT_TEXT}</span>
+            </label>
+
+            <button type="submit" className={btnPrimary} disabled={!consent || busy === "create"}>
+              {busy === "create" && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              Request a replacement
+            </button>
+          </div>
+        )}
+
+        <ErrorBox err={formError} />
+        {formError?.code === "REQUEST_IN_PROGRESS" && (
+          <button type="button" className={btnGhost} onClick={() => lineId && loadOptions(lineId)}>
+            Check my requests
+          </button>
+        )}
+      </form>
+    );
+  };
+
+  // ───────────────────────── Tracker ─────────────────────────
+  const renderTracker = (c: ReplacementCase) => {
+    const step = trackerStep(c.status);
+    const offTrack = OFF_TRACK_STATUSES.has(c.status);
+    const reasonTitle = c.replacement_reason
+      ? REASON_LABEL[c.replacement_reason as ReplacementReasonKey]?.title
+      : null;
+    return (
+      <div className={card}>
+        <div className="flex items-start justify-between gap-3 flex-wrap">
+          <div>
+            <h2 className="text-lg font-bold text-[#0D1935]">Replace this SIM</h2>
+            <p className="text-xs text-[#5E6E8C]">
+              {c.msisdn_masked}
+              {reasonTitle ? ` · ${reasonTitle}` : ""}
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-slate-100 text-slate-800 border border-slate-200">
+              {c.status_label}
+            </span>
+            <button
+              type="button"
+              onClick={refreshCase}
+              disabled={busy === "refresh"}
+              className="p-1.5 rounded-lg hover:bg-slate-100 text-slate-500 cursor-pointer"
+              title="Refresh status"
+              aria-label="Refresh status"
+            >
+              <RefreshCw className={`w-4 h-4 ${busy === "refresh" ? "animate-spin" : ""}`} />
+            </button>
+          </div>
+        </div>
+
+        {/* Backend message = status text. Polite live region for screen readers. */}
+        <p aria-live="polite" className="mt-3 p-3.5 rounded-xl bg-[#F6F7FA] border border-[#ECEFF5] text-sm text-[#0D1935] leading-5">
+          {c.message}
+        </p>
+        <p className="mt-2 text-xs text-[#5E6E8C]">
+          {c.action_owner === "customer" ? "Waiting for you" : "We're working on it"}
+        </p>
+
+        {!offTrack && (
+          <ol className="mt-4 grid grid-cols-1 sm:grid-cols-5 gap-2">
+            {TRACKER_STEPS.map((label, i) => {
+              const done = step !== null && i < step;
+              const current = step === i;
+              return (
+                <li
+                  key={label}
+                  aria-current={current ? "step" : undefined}
+                  className={`p-2.5 rounded-xl border text-[11px] font-semibold leading-4 ${
+                    current
+                      ? "border-[#E01C5B] bg-[#FAF1F4] text-[#B9154B]"
+                      : done
+                      ? "border-[#A6F4C5] bg-[#E8F6EE] text-[#15803D]"
+                      : "border-slate-200 text-slate-500"
+                  }`}
+                >
+                  <span className="block">
+                    {i + 1}. {label}
+                  </span>
+                  <span className="block font-normal">{current ? "In progress" : done ? "Completed" : "Not started"}</span>
+                </li>
+              );
+            })}
+          </ol>
+        )}
+
+        {offTrack && (
+          <div className="mt-4 p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900 flex items-start gap-2 leading-5">
+            <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+            <div>
+              <p className="font-semibold">{c.status_label}</p>
+              {c.status === "RECONCILIATION_REQUIRED" && <p>Please don&apos;t submit another request.</p>}
+              <Link href={SUPPORT_HREF} className="underline font-semibold">
+                Contact support
+              </Link>
+            </div>
+          </div>
+        )}
+
+        {c.to_type === "psim" && (
+          <div className="mt-4 p-3.5 rounded-xl border border-slate-200 text-xs text-[#3B4A68] leading-5">
+            <div className="flex items-center gap-2 font-bold text-[#0D1935]">
+              <Truck className="w-4 h-4 text-[#E01C5B]" /> Your new SIM
+            </div>
+            <p className="mt-1">
+              {c.physical_fulfilment ? PHYSICAL_SUBSTEP[c.physical_fulfilment] || c.physical_fulfilment : "Preparing"}
+            </p>
+            {c.delivery && (c.delivery.carrier || c.delivery.tracking_reference) && (
+              <p className="mt-0.5">
+                {c.delivery.carrier && <>Carrier: {c.delivery.carrier}. </>}
+                {c.delivery.tracking_reference && <>Tracking: {c.delivery.tracking_reference}</>}
+              </p>
+            )}
+            {c.new_sim_last4 && <p className="mt-0.5">New SIM ends in {c.new_sim_last4}</p>}
+          </div>
+        )}
+
+        {c.to_type === "esim" && c.esim_fulfilment && (
+          <div className="mt-4 p-3.5 rounded-xl border border-slate-200 text-xs text-[#3B4A68] leading-5">
+            <div className="flex items-center gap-2 font-bold text-[#0D1935]">
+              <Smartphone className="w-4 h-4 text-[#E01C5B]" /> Your eSIM
+            </div>
+            <p className="mt-1">{ESIM_SUBSTEP[c.esim_fulfilment] || c.esim_fulfilment}</p>
+          </div>
+        )}
+
+        {c.charge?.message && <p className="mt-3 text-xs text-[#5E6E8C]">{c.charge.message}</p>}
+
+        {/* Buttons straight from allowed_actions */}
+        <div className="mt-4 flex flex-wrap gap-2">
+          {allowed("confirm") && (
+            <button type="button" className={btnPrimary} onClick={() => { setPanel("confirm"); setActionError(null); }}>
+              Confirm replacement
+            </button>
+          )}
+          {allowed("confirm_receipt") && (
+            <button type="button" className={btnPrimary} onClick={() => { setPanel("receipt"); setActionError(null); }}>
+              Yes, my new SIM has arrived
+            </button>
+          )}
+          {allowed("esim_setup") && (
+            <Link
+              href={`/dashboard/sim-and-esim/change-type/${encodeURIComponent(c.case_id)}/esim-setup?kind=replacement`}
+              className={btnPrimary}
+            >
+              Set up your eSIM
+            </Link>
+          )}
+          {allowed("report_installed") && (
+            <button
+              type="button"
+              className={btnPrimary}
+              disabled={busy === "installed"}
+              onClick={() => runAction("installed", () => reportReplacementInstalled(c.case_id))}
+            >
+              {busy === "installed" && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              I&apos;ve installed my eSIM
+            </button>
+          )}
+          {allowed("cancel") && (
+            <button type="button" className={btnGhost} onClick={() => { setPanel("cancel"); setActionError(null); }}>
+              Cancel request
+            </button>
+          )}
+          {allowed("report_unauthorised") && (
+            <button type="button" className={btnGhost} onClick={() => { setPanel("report"); setActionError(null); }}>
+              This wasn&apos;t me
+            </button>
+          )}
+        </div>
+
+        {panel === "confirm" && (
+          <div className="mt-4 p-4 rounded-2xl bg-[#F6F7FA] border border-[#ECEFF5] space-y-3">
+            <p className="text-xs text-[#0D1935] font-semibold">{c.charge?.message}</p>
+            {c.quote?.requirements?.length ? (
+              <ul className="list-disc list-inside text-xs text-[#3B4A68] space-y-0.5">
+                {c.quote.requirements.map((r) => (
+                  <li key={r}>{r}</li>
+                ))}
+              </ul>
+            ) : null}
+            <ErrorBox err={actionError} />
+            {actionError?.code === "QUOTE_EXPIRED" && (
+              <Link href={SUPPORT_HREF} className="text-xs underline font-semibold">
+                Contact support to refresh your quote
+              </Link>
+            )}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                className={btnPrimary}
+                disabled={!c.quote || busy === "confirm"}
+                onClick={() => c.quote && runAction("confirm", () => confirmReplacement(c.case_id, c.quote!.quote_hash))}
+              >
+                {busy === "confirm" && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                Confirm replacement
+              </button>
+              <button type="button" className={btnGhost} onClick={() => setPanel(null)}>
+                Back
+              </button>
+            </div>
+          </div>
+        )}
+
+        {panel === "cancel" && (
+          <div className="mt-4 p-4 rounded-2xl bg-[#F6F7FA] border border-[#ECEFF5] space-y-3">
+            <p className="text-xs text-[#0D1935]">Cancel this request? Your current SIM stays as it is.</p>
+            <ErrorBox err={actionError} />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                className={btnPrimary}
+                disabled={busy === "cancel"}
+                onClick={() => runAction("cancel", () => cancelReplacement(c.case_id, c.version))}
+              >
+                {busy === "cancel" && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                Yes, cancel request
+              </button>
+              <button type="button" className={btnGhost} onClick={() => setPanel(null)}>
+                Keep request
+              </button>
+            </div>
+          </div>
+        )}
+
+        {panel === "receipt" && (
+          <div className="mt-4 p-4 rounded-2xl bg-[#F6F7FA] border border-[#ECEFF5] space-y-3">
+            {/* No ICCID entry: the customer just confirms (CTO CT-004 V1.2 §5). */}
+            <p className="text-xs text-[#0D1935] font-semibold">Has your new SIM arrived?</p>
+            <p className="text-xs text-[#3B4A68] leading-5">
+              Confirming isn&apos;t enough on its own to start the swap. Our team also checks the courier&apos;s
+              tracking record before it goes ahead.
+            </p>
+            {c.new_sim_last4 && <p className="text-xs text-[#3B4A68]">The card we sent ends in {c.new_sim_last4}.</p>}
+            <ErrorBox err={actionError} />
+            {actionError?.status === 429 && (
+              <Link href={SUPPORT_HREF} className="text-xs underline font-semibold">
+                Please contact support
+              </Link>
+            )}
+            <div className="flex gap-2">
+              <button
+                type="button"
+                className={btnPrimary}
+                disabled={busy === "receipt"}
+                onClick={() => runAction("receipt", () => confirmReplacementReceipt(c.case_id))}
+              >
+                {busy === "receipt" && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                Yes, my new SIM has arrived
+              </button>
+              <button type="button" className={btnGhost} onClick={() => setPanel(null)}>
+                Back
+              </button>
+            </div>
+          </div>
+        )}
+
+        {panel === "report" && (
+          <div className="mt-4 p-4 rounded-2xl bg-[#F6F7FA] border border-[#ECEFF5] space-y-3">
+            <label htmlFor="rnote" className="block text-xs font-semibold text-[#0D1935]">
+              Didn&apos;t ask for this? Tell us and we&apos;ll pause it to protect your number.
+            </label>
+            <textarea
+              id="rnote"
+              rows={3}
+              maxLength={1000}
+              value={reportNote}
+              onChange={(e) => setReportNote(e.target.value)}
+              placeholder="Optional details"
+              className={inputCls}
+            />
+            <ErrorBox err={actionError} />
+            <div className="flex gap-2">
+              <button
+                type="button"
+                className={btnPrimary}
+                disabled={busy === "report"}
+                onClick={() => runAction("report", () => reportReplacementUnauthorised(c.case_id, reportNote.trim() || undefined))}
+              >
+                {busy === "report" && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                Report this
+              </button>
+              <button type="button" className={btnGhost} onClick={() => setPanel(null)}>
+                Back
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Held request: security support contact on the same screen */}
+        {(c.status === "HOLD_FRAUD" || c.status === "HOLD_REVIEW") && <div className="mt-4"><ContactRouteBox contact={contact} /></div>}
+
+        <p className="mt-3 text-[11px] text-[#5E6E8C] flex items-start gap-1.5">
+          <Headphones className="w-3.5 h-3.5 shrink-0 mt-0.5" />
+          <span>
+            Phone or SIM lost or stolen?{" "}
+            <button type="button" onClick={() => setLostOpen(true)} className="underline font-semibold cursor-pointer">
+              Report it here
+            </button>
+            .
+          </span>
+        </p>
+
+        {caseIsTerminal && (
+          <div className="mt-4">
+            <button type="button" className={btnGhost} onClick={() => lineId && loadOptions(lineId)}>
+              Back to options
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  };
+
+  // ───────────────────────── Page ─────────────────────────
   return (
     <div className="min-h-screen bg-[#F0F2F6] font-sans text-[#0D1935] p-2.5 sm:p-4 lg:p-5 w-full">
-      {/* Toast Notification */}
       {toast && (
-        <div className="fixed bottom-6 right-6 z-50 flex items-center gap-3 bg-[#0D1935] text-white px-5 py-3.5 rounded-2xl shadow-xl border border-slate-700 animate-in fade-in slide-in-from-bottom-4">
+        <div role="status" className="fixed bottom-6 right-6 z-50 flex items-center gap-3 bg-[#0D1935] text-white px-5 py-3.5 rounded-2xl shadow-xl border border-slate-700">
           <CheckCircle2 className="w-4 h-4 text-[#1E8E5A] shrink-0" />
-          <span className="text-sm font-medium">{toast.msg}</span>
+          <span className="text-sm font-medium">{toast}</span>
         </div>
       )}
 
-      {/* Main Container Layout */}
       <div className="w-full flex flex-col lg:flex-row gap-5 items-start">
-        {/* Sticky Left Sidebar */}
         <div className="w-full lg:w-auto lg:sticky lg:top-5 shrink-0 z-30">
           <DashboardSidebar
             activeTab={sidebarTab}
             setActiveTab={setSidebarTab}
-            numbersCount={1}
+            numbersCount={lines.length}
             collapsed={sidebarCollapsed}
             setCollapsed={setSidebarCollapsed}
             onOpenComparePlans={() => setComparePlansOpen(true)}
             onOpenBoosterModal={() => setBoosterOpen(true)}
             onOpenAddNumber={() => router.push("/dashboard/my-mobile-numbers")}
-            planName={lineInfo?.planName || "Zoiko 20GB Unlimited Monthly"}
-            renewDate="12 Nov 2026"
+            planName={currentLine?.plan?.name}
           />
         </div>
 
-        {/* Main Content Area */}
         <div className="flex-1 w-full min-w-0 flex flex-col gap-4">
           <DashboardTopNav
             userName={userName}
-            userRole={userRole}
+            userRole="Primary subscriber"
             searchQuery={navSearch}
             setSearchQuery={setNavSearch}
-            unreadNotifications={unreadNotifications}
-            onClearNotifications={() => setUnreadNotifications(0)}
+            unreadNotifications={0}
+            onClearNotifications={() => {}}
             onLogout={handleLogout}
             isDemo={false}
             hideDemoBadgeInHeader={true}
             customTitle="Replace your SIM"
-            customSubtitle="Reissue a replacement SIM or eSIM while keeping your exact number and plan."
+            customSubtitle="Get a new SIM of the same type. You keep your number and plan."
           />
 
-          {/* Breadcrumbs & Navigation Bar */}
           <div className="flex items-center justify-between gap-3 flex-wrap">
-            <nav className="flex items-center gap-2 text-xs font-medium text-slate-500">
-              <Link href="/dashboard" className="hover:text-[#0D1935] transition">
-                Dashboard
-              </Link>
+            <nav className="flex items-center gap-2 text-xs font-medium text-slate-500" aria-label="Breadcrumb">
+              <Link href="/dashboard" className="hover:text-[#0D1935] transition">Dashboard</Link>
               <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
-              <Link href="/dashboard/sim-and-esim" className="hover:text-[#0D1935] transition">
-                SIM &amp; eSIM
-              </Link>
+              <Link href="/dashboard/sim-and-esim" className="hover:text-[#0D1935] transition">SIM &amp; eSIM</Link>
               <ChevronRight className="w-3.5 h-3.5 text-slate-400" />
               <span className="text-[#0D1935] font-semibold">Replace your SIM</span>
             </nav>
-
-            <Link
-              href="/dashboard/sim-and-esim"
-              className="inline-flex items-center gap-1.5 text-xs font-bold text-[#E01C5B] hover:underline"
-            >
+            <Link href="/dashboard/sim-and-esim" className="inline-flex items-center gap-1.5 text-xs font-bold text-[#E01C5B] hover:underline">
               <ArrowLeft className="w-3.5 h-3.5" />
               <span>Back to SIM &amp; eSIM</span>
             </Link>
           </div>
 
-          {/* Stepper Progress Bar */}
-          <div className="p-4 bg-white rounded-2xl border border-[#E5E8EF] shadow-2xs">
-            <div className="grid grid-cols-4 gap-2">
-              {[
-                { step: 1, label: "1. Select Reason" },
-                { step: 2, label: "2. Verify Identity" },
-                { step: 3, label: "3. Confirm Details" },
-                { step: 4, label: "4. Track Status" },
-              ].map((s) => {
-                const isCurrent = currentStep === s.step;
-                const isDone = currentStep > s.step;
-                return (
-                  <div key={s.step} className="flex flex-col gap-1.5">
-                    <div className="h-1.5 rounded-full overflow-hidden bg-slate-100">
-                      <div
-                        className={`h-full transition-all duration-300 ${
-                          isDone
-                            ? "bg-[#1E8E5A]"
-                            : isCurrent
-                            ? "bg-[#E01C5B]"
-                            : "bg-transparent"
-                        }`}
-                        style={{ width: isDone || isCurrent ? "100%" : "0%" }}
-                      />
-                    </div>
-                    <span
-                      className={`text-[11px] font-semibold truncate ${
-                        isCurrent
-                          ? "text-[#E01C5B]"
-                          : isDone
-                          ? "text-[#1E8E5A]"
-                          : "text-slate-400"
-                      }`}
-                    >
-                      {s.label}
-                    </span>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Header Context Card: Target Line & Guarantees */}
-          <div className="p-4 sm:p-5 bg-white rounded-2xl border border-[#E5E8EF] shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5">
-              <div className="w-12 h-12 rounded-2xl bg-[#FAF1F4] text-[#E01C5B] flex items-center justify-center shrink-0">
-                {isEsim ? <Cpu className="w-6 h-6" /> : <Smartphone className="w-6 h-6" />}
+          {/* Always reachable, even when line data fails to load (guide rule 8). */}
+          <div className="w-full px-4 py-3 bg-[#FBF6F3] rounded-2xl border border-[#F5D3B8] flex items-center justify-between gap-3.5 flex-wrap">
+            <div className="flex items-center gap-3.5 min-w-0 flex-1">
+              <div className="w-10 h-10 bg-[#D92D20] rounded-xl flex items-center justify-center shrink-0">
+                <ShieldAlert className="w-5 h-5 text-white" />
               </div>
-              <div>
-                <div className="flex items-center gap-2 flex-wrap">
-                  <h3 className="text-base sm:text-lg font-bold text-[#0D1935]">
-                    {lineInfo?.msisdn || "07888 849 201"}
-                  </h3>
-                  <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-pink-50 text-[#E01C5B] border border-pink-200">
-                    {isEsim ? "eSIM Profile" : "Physical SIM Card"}
-                  </span>
-                  <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
-                    <span>Active line</span>
-                  </span>
+              <div className="min-w-0">
+                <div className="text-sm font-bold text-[#0D1935] leading-5">Phone or SIM lost or stolen?</div>
+                <div className="text-xs text-[#3B4A68] leading-4 mt-0.5">
+                  Report it now. You can do this even if you don&apos;t have your phone.
                 </div>
-                <p className="text-xs text-slate-500 mt-1">
-                  Plan: {lineInfo?.planName || "Zoiko 20GB Unlimited Monthly"} · ICCID:{" "}
-                  {lineInfo?.maskedIccid || "8944 •••• •••• ••82"}
-                </p>
               </div>
             </div>
-
-            <div className="p-3 bg-[#F6F7FA] rounded-xl border border-slate-100 flex items-start gap-2 max-w-sm">
-              <ShieldCheck className="w-4 h-4 text-[#1E8E5A] shrink-0 mt-0.5" />
-              <p className="text-xs text-slate-600 leading-4">
-                <strong className="font-semibold text-[#0D1935]">
-                  Keep your number &amp; plan:
-                </strong>{" "}
-                Your allowances, tariff, and contract remain 100% unchanged during replacement.
-              </p>
-            </div>
+            <button
+              type="button"
+              onClick={() => setLostOpen(true)}
+              className="h-9 px-3.5 py-2 bg-[#E01C5B] hover:bg-[#c8164f] text-white text-xs font-semibold rounded-[10px] transition cursor-pointer shrink-0"
+            >
+              Report lost or stolen
+            </button>
           </div>
 
-          {/* ════════════════════════════════════════════════════════════════════════ */}
-          {/* STEP 1: REASON SELECTION */}
-          {/* ════════════════════════════════════════════════════════════════════════ */}
-          {currentStep === 1 && (
-            <div className="p-5 sm:p-6 bg-white rounded-2xl border border-[#E5E8EF] shadow-2xs flex flex-col gap-5">
-              <div>
-                <h2 className="text-lg font-bold text-[#0D1935]">
-                  Why do you need a replacement SIM?
-                </h2>
-                <p className="text-xs text-slate-500 mt-1">
-                  Select the reason that best describes your situation.
-                </p>
-              </div>
+          <IncidentBanners refreshKey={incidentRefresh} />
 
-              {/* Reason Cards Grid */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                {[
-                  {
-                    id: "damaged" as const,
-                    title: "Damaged / Not Working",
-                    desc: "SIM card is cracked, scratched, or shows 'No Service' / SIM error in phone.",
-                    badge: "Same SIM type",
-                  },
-                  {
-                    id: "lost" as const,
-                    title: "Lost SIM Card",
-                    desc: "You misplaced your phone or physical SIM card.",
-                    badge: "Security check",
-                  },
-                  {
-                    id: "stolen" as const,
-                    title: "Stolen Phone or SIM",
-                    desc: "Device or SIM card was taken without your permission.",
-                    badge: "Urgent security",
-                  },
-                  {
-                    id: "deleted_esim" as const,
-                    title: "Deleted eSIM Profile",
-                    desc: "The digital eSIM profile was accidentally removed from phone settings.",
-                    badge: "Instant download",
-                  },
-                  {
-                    id: "other" as const,
-                    title: "Other Reason",
-                    desc: "Upgrading handset or general maintenance replacement.",
-                    badge: "Standard",
-                  },
-                ].map((item) => {
-                  const isSel = selectedReason === item.id;
-                  const isDanger = item.id === "stolen" || item.id === "lost";
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => setSelectedReason(item.id)}
-                      className={`p-4 rounded-xl border-2 text-left transition flex flex-col justify-between gap-3 cursor-pointer ${
-                        isSel
-                          ? "border-[#E01C5B] bg-pink-50/20"
-                          : "border-slate-200 hover:border-slate-300 bg-white"
-                      }`}
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <div className="text-sm font-bold text-[#0D1935]">{item.title}</div>
-                          <p className="text-xs text-slate-500 mt-1 leading-4">{item.desc}</p>
-                        </div>
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider shrink-0 ${
-                            isDanger
-                              ? "bg-amber-50 text-amber-700 border border-amber-200"
-                              : "bg-slate-100 text-slate-600"
-                          }`}
-                        >
-                          {item.badge}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-2 text-xs font-semibold">
-                        <span
-                          className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
-                            isSel
-                              ? "border-[#E01C5B] bg-[#E01C5B] text-white"
-                              : "border-slate-300"
-                          }`}
-                        >
-                          {isSel && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-                        </span>
-                        <span className={isSel ? "text-[#E01C5B]" : "text-slate-500"}>
-                          {isSel ? "Selected" : "Select this reason"}
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+          {lines.length > 1 && (
+            <div className="max-w-md">
+              <label htmlFor="line-pick" className="block text-xs font-semibold text-[#5E6E8C] mb-1">
+                Line
+              </label>
+              <select id="line-pick" value={lineId} onChange={(e) => setLineId(e.target.value)} className={inputCls}>
+                {lines.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {formatLineNumber(l.msisdn)} · {l.plan?.name || "Plan"}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
-              {/* Special Security Advisory if Lost / Stolen */}
-              {(selectedReason === "stolen" || selectedReason === "lost") && (
-                <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                  <div className="flex items-start gap-3">
-                    <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
-                    <div>
-                      <h4 className="text-sm font-bold text-amber-900">
-                        Urgent Security Advice: Suspend your line now
-                      </h4>
-                      <p className="text-xs text-amber-800 mt-0.5 leading-4">
-                        If your phone was stolen or lost, lock your number on the network to
-                        prevent unauthorized calls, verification codes, or bank fraud.
+          {(linesLoading || optionsLoading) && (
+            <div className={`${card} flex items-center gap-2 text-sm text-[#5E6E8C]`} role="status">
+              <Loader2 className="w-4 h-4 animate-spin" /> Checking your line…
+            </div>
+          )}
+
+          {/* Never dummy data: if we can't load the real line, say so and show the phone route. */}
+          {!linesLoading && linesFailed && (
+            <div className={`${card} space-y-3`}>
+              <p className="text-sm font-semibold text-[#0D1935]">
+                We couldn&apos;t load your SIM details. Please try again or contact support.
+              </p>
+              <ContactRouteBox />
+              <button type="button" className={btnGhost} onClick={() => window.location.reload()}>
+                Try again
+              </button>
+            </div>
+          )}
+
+          {!optionsLoading && optionsError && (
+            <div className={`${card} space-y-3`}>
+              <ErrorBox err={optionsError} />
+              <ContactRouteBox contact={options?.contact} />
+              <div className="flex gap-2">
+                <button type="button" className={btnGhost} onClick={() => lineId && loadOptions(lineId)}>
+                  Try again later
+                </button>
+                <Link href={SUPPORT_HREF} className={btnGhost}>
+                  Contact support
+                </Link>
+              </div>
+            </div>
+          )}
+
+          {!optionsLoading && options && (
+            activeCase ? (
+              renderTracker(activeCase)
+            ) : (
+              <>
+                {renderReasons()}
+                {selectedReason && renderForm()}
+              </>
+            )
+          )}
+
+          {/* Past requests (latest 20) */}
+          {pastCases.length > 0 && (
+            <div className={card}>
+              <h3 className="text-sm font-bold text-[#0D1935] mb-2">Your replacement requests</h3>
+              <ul className="divide-y divide-[#ECEFF5]">
+                {pastCases.map((p) => (
+                  <li key={p.case_id} className="py-2.5 flex items-center justify-between gap-3 text-xs">
+                    <div className="min-w-0">
+                      <p className="font-semibold text-[#0D1935] truncate">
+                        {p.msisdn_masked}
+                        {p.replacement_reason
+                          ? ` · ${REASON_LABEL[p.replacement_reason as ReplacementReasonKey]?.title || p.replacement_reason}`
+                          : ""}
+                      </p>
+                      <p className="text-[#5E6E8C]">
+                        {p.status_label} · {new Date(p.created_at).toLocaleDateString("en-GB")}
                       </p>
                     </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setLossModalOpen(true)}
-                    className="px-4 py-2 bg-red-600 hover:bg-red-700 text-white rounded-xl text-xs font-bold shrink-0 transition cursor-pointer flex items-center gap-1.5"
-                  >
-                    <PhoneOff className="w-3.5 h-3.5" />
-                    <span>Secure my number now</span>
-                  </button>
-                </div>
-              )}
-
-              {/* Reason Notes */}
-              {selectedReason === "other" && (
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-semibold text-[#0D1935]">
-                    Additional details (optional)
-                  </label>
-                  <textarea
-                    rows={2}
-                    value={customReasonNotes}
-                    onChange={(e) => setCustomReasonNotes(e.target.value)}
-                    placeholder="Briefly tell us why you need a replacement..."
-                    className="w-full p-3 rounded-xl border border-slate-200 text-xs text-[#0D1935] focus:outline-none focus:border-[#E01C5B]"
-                  />
-                </div>
-              )}
-
-              {/* Next Step Button */}
-              <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
-                <Link
-                  href="/dashboard/sim-and-esim"
-                  className="px-4 py-2.5 rounded-xl text-xs font-semibold text-slate-500 hover:bg-slate-100 transition"
-                >
-                  Cancel
-                </Link>
-                <button
-                  type="button"
-                  onClick={handleProceedToVerify}
-                  disabled={!selectedReason}
-                  className="px-5 py-2.5 rounded-xl bg-[#E01C5B] hover:bg-[#c81750] text-white text-xs font-bold transition disabled:opacity-40 flex items-center gap-2 cursor-pointer"
-                >
-                  <span>Continue to security verification</span>
-                  <ArrowRight className="w-4 h-4" />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* ════════════════════════════════════════════════════════════════════════ */}
-          {/* STEP 2: IDENTITY VERIFICATION (STEP-UP PROOFING) */}
-          {/* ════════════════════════════════════════════════════════════════════════ */}
-          {currentStep === 2 && (
-            <div className="p-5 sm:p-6 bg-white rounded-2xl border border-[#E5E8EF] shadow-2xs flex flex-col gap-5 max-w-xl mx-auto w-full">
-              <div className="text-center flex flex-col items-center">
-                <div className="w-12 h-12 rounded-2xl bg-pink-50 text-[#E01C5B] flex items-center justify-center mb-3">
-                  <KeyRound className="w-6 h-6" />
-                </div>
-                <h2 className="text-lg font-bold text-[#0D1935]">
-                  Verify your identity
-                </h2>
-                <p className="text-xs text-slate-500 mt-1 max-w-md">
-                  To protect against SIM-swap fraud, we have sent a 6-digit verification code
-                  to your registered email:{" "}
-                  <strong className="text-[#0D1935] font-semibold">
-                    {lineInfo?.registeredEmail || "customer@zoikomobile.co.uk"}
-                  </strong>
-                </p>
-              </div>
-
-              <form onSubmit={handleVerifyIdentity} className="flex flex-col gap-4">
-                <div className="flex flex-col gap-1.5">
-                  <label className="text-xs font-semibold text-[#0D1935] text-center">
-                    Enter 6-digit code
-                  </label>
-                  <input
-                    type="text"
-                    maxLength={6}
-                    value={verificationCode}
-                    onChange={(e) => {
-                      setVerificationCode(e.target.value.replace(/\D/g, ""));
-                      if (verificationError) setVerificationError("");
-                    }}
-                    placeholder="123456"
-                    className={`w-48 mx-auto text-center tracking-widest text-xl font-bold py-2.5 px-4 rounded-xl border focus:outline-none transition ${
-                      verificationError
-                        ? "border-red-400 bg-red-50/20 focus:border-red-500"
-                        : "border-slate-200 focus:border-[#E01C5B]"
-                    }`}
-                  />
-                  {verificationError && (
-                    <p className="text-xs text-red-600 text-center font-medium">
-                      {verificationError}
-                    </p>
-                  )}
-                  <p className="text-[11px] text-slate-400 text-center mt-1">
-                    Didn&apos;t receive code? Check spam or{" "}
                     <button
                       type="button"
-                      onClick={() => showToast("New verification code sent to your email", "info")}
-                      className="text-[#E01C5B] font-semibold hover:underline cursor-pointer"
+                      className={btnGhost}
+                      onClick={() => {
+                        setPanel(null);
+                        setActionError(null);
+                        setActiveCase(p);
+                      }}
                     >
-                      resend code
+                      View
                     </button>
-                  </p>
-                </div>
-
-                <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-100 flex items-start gap-2 text-xs text-slate-500 leading-4">
-                  <Lock className="w-4 h-4 text-slate-400 shrink-0 mt-0.5" />
-                  <span>
-                    We do not send this code via SMS to prevent unauthorized reissuing if your
-                    handset was misplaced.
-                  </span>
-                </div>
-
-                <div className="pt-2 flex items-center justify-between border-t border-slate-100">
-                  <button
-                    type="button"
-                    onClick={() => setCurrentStep(1)}
-                    className="px-4 py-2.5 rounded-xl text-xs font-semibold text-slate-500 hover:bg-slate-100 transition cursor-pointer"
-                  >
-                    Back
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isVerifying || verificationCode.length < 4}
-                    className="px-5 py-2.5 rounded-xl bg-[#E01C5B] hover:bg-[#c81750] text-white text-xs font-bold transition disabled:opacity-40 flex items-center gap-2 cursor-pointer"
-                  >
-                    {isVerifying ? (
-                      <>
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                        <span>Verifying...</span>
-                      </>
-                    ) : (
-                      <>
-                        <span>Verify &amp; continue</span>
-                        <ArrowRight className="w-4 h-4" />
-                      </>
-                    )}
-                  </button>
-                </div>
-              </form>
-            </div>
-          )}
-
-          {/* ════════════════════════════════════════════════════════════════════════ */}
-          {/* STEP 3: CONFIRMATION & DELIVERY DETAILS */}
-          {/* ════════════════════════════════════════════════════════════════════════ */}
-          {currentStep === 3 && (
-            <div className="p-5 sm:p-6 bg-white rounded-2xl border border-[#E5E8EF] shadow-2xs flex flex-col gap-5">
-              <div>
-                <h2 className="text-lg font-bold text-[#0D1935]">
-                  Confirm replacement details
-                </h2>
-                <p className="text-xs text-slate-500 mt-1">
-                  Review your replacement type, delivery method, and terms before confirming.
-                </p>
-              </div>
-
-              {/* Order Summary 2-Col Box */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {/* Left: Replacement Scope */}
-                <div className="p-4 rounded-xl bg-[#F6F7FA] border border-[#E5E8EF] flex flex-col gap-3">
-                  <h4 className="text-xs font-bold text-[#0D1935] uppercase tracking-wider">
-                    Replacement Summary
-                  </h4>
-                  <div className="flex flex-col gap-2 text-xs">
-                    <div className="flex justify-between py-1 border-b border-slate-200/60">
-                      <span className="text-slate-500">Mobile Number</span>
-                      <span className="font-bold text-[#0D1935]">{lineInfo?.msisdn}</span>
-                    </div>
-                    <div className="flex justify-between py-1 border-b border-slate-200/60">
-                      <span className="text-slate-500">SIM Type</span>
-                      <span className="font-bold text-[#0D1935]">
-                        {isEsim ? "Digital eSIM" : "Physical SIM Card"}
-                      </span>
-                    </div>
-                    <div className="flex justify-between py-1 border-b border-slate-200/60">
-                      <span className="text-slate-500">Plan &amp; Allowances</span>
-                      <span className="font-bold text-[#0D1935]">Preserved unchanged</span>
-                    </div>
-                    <div className="flex justify-between py-1 border-b border-slate-200/60">
-                      <span className="text-slate-500">Replacement Fee</span>
-                      <span className="font-bold text-[#1E8E5A]">£0.00 (Free replacement)</span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Right: Delivery / Fulfilment */}
-                <div className="p-4 rounded-xl bg-[#F6F7FA] border border-[#E5E8EF] flex flex-col gap-3">
-                  <h4 className="text-xs font-bold text-[#0D1935] uppercase tracking-wider">
-                    {isEsim ? "Digital Installation" : "Postal Delivery Address"}
-                  </h4>
-
-                  {isEsim ? (
-                    <div className="flex items-start gap-3 text-xs text-slate-600">
-                      <QrCode className="w-8 h-8 text-[#E01C5B] shrink-0" />
-                      <div>
-                        <div className="font-bold text-[#0D1935]">Instant In-App eSIM Delivery</div>
-                        <p className="mt-1 leading-4 text-slate-500">
-                          A fresh, secure LPA activation code and QR profile will be issued to
-                          your screen and sent to{" "}
-                          <strong className="text-[#0D1935]">{lineInfo?.registeredEmail}</strong>.
-                        </p>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="flex flex-col gap-2 text-xs">
-                      <div className="flex flex-col gap-1">
-                        <label className="text-[11px] font-semibold text-slate-600">
-                          Address Line 1
-                        </label>
-                        <input
-                          type="text"
-                          value={addressLine1}
-                          onChange={(e) => setAddressLine1(e.target.value)}
-                          className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs text-[#0D1935] bg-white"
-                        />
-                      </div>
-                      <div className="grid grid-cols-2 gap-2">
-                        <div className="flex flex-col gap-1">
-                          <label className="text-[11px] font-semibold text-slate-600">City</label>
-                          <input
-                            type="text"
-                            value={addressCity}
-                            onChange={(e) => setAddressCity(e.target.value)}
-                            className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs text-[#0D1935] bg-white"
-                          />
-                        </div>
-                        <div className="flex flex-col gap-1">
-                          <label className="text-[11px] font-semibold text-slate-600">Postcode</label>
-                          <input
-                            type="text"
-                            value={addressPostcode}
-                            onChange={(e) => setAddressPostcode(e.target.value)}
-                            className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs text-[#0D1935] bg-white uppercase"
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Exact CT-04 Customer Guarantee Copy */}
-              <div className="p-4 rounded-xl bg-pink-50/40 border border-pink-200 flex items-start gap-3">
-                <Info className="w-5 h-5 text-[#E01C5B] shrink-0 mt-0.5" />
-                <div className="text-xs text-[#0D1935] leading-5">
-                  <strong>Before you order:</strong> You&apos;ll keep your current mobile number
-                  and plan. Your original SIM will stop working only when the replacement is
-                  activated.
-                </div>
-              </div>
-
-              {/* Checkbox authorization */}
-              <label className="flex items-start gap-2.5 text-xs text-slate-700 cursor-pointer pt-1">
-                <input
-                  type="checkbox"
-                  checked={confirmTerms}
-                  onChange={(e) => setConfirmTerms(e.target.checked)}
-                  className="w-4 h-4 rounded accent-[#E01C5B] mt-0.5"
-                />
-                <span>
-                  I confirm that I am the authorized account holder for this mobile number and
-                  authorize Zoiko Mobile to reissue my SIM credential.
-                </span>
-              </label>
-
-              {/* Action Buttons */}
-              <div className="pt-2 border-t border-slate-100 flex items-center justify-between">
-                <button
-                  type="button"
-                  onClick={() => setCurrentStep(2)}
-                  className="px-4 py-2.5 rounded-xl text-xs font-semibold text-slate-500 hover:bg-slate-100 transition cursor-pointer"
-                >
-                  Back
-                </button>
-                <button
-                  type="button"
-                  onClick={handleConfirmOrder}
-                  disabled={isSubmitting || !confirmTerms}
-                  className="px-6 py-2.5 rounded-xl bg-[#E01C5B] hover:bg-[#c81750] text-white text-xs font-bold transition disabled:opacity-40 flex items-center gap-2 cursor-pointer shadow-xs"
-                >
-                  {isSubmitting ? (
-                    <>
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                      <span>Placing replacement request...</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>Submit replacement request</span>
-                      <ArrowRight className="w-4 h-4" />
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* ════════════════════════════════════════════════════════════════════════ */}
-          {/* STEP 4: TRACK STATUS (CASE TRACKER) */}
-          {/* ════════════════════════════════════════════════════════════════════════ */}
-          {currentStep === 4 && createdCase && (
-            <div className="p-5 sm:p-6 bg-white rounded-2xl border border-[#E5E8EF] shadow-2xs flex flex-col gap-5">
-              <div className="flex items-start justify-between gap-4 flex-wrap pb-4 border-b border-slate-100">
-                <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-2xl bg-emerald-50 text-[#1E8E5A] flex items-center justify-center shrink-0">
-                    <CheckCircle2 className="w-6 h-6" />
-                  </div>
-                  <div>
-                    <h2 className="text-lg font-bold text-[#0D1935]">
-                      Replacement request received
-                    </h2>
-                    <p className="text-xs text-slate-500 mt-0.5">
-                      Case Reference:{" "}
-                      <strong className="text-[#0D1935] font-mono">{createdCase.caseId}</strong> ·{" "}
-                      {lineInfo?.msisdn}
-                    </p>
-                  </div>
-                </div>
-
-                <span className="px-3 py-1 rounded-full text-xs font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                  Status: {createdCase.status.replace(/_/g, " ")}
-                </span>
-              </div>
-
-              {/* Progress Stepper for Fulfilment */}
-              <div className="p-5 rounded-2xl bg-[#F6F7FA] border border-[#E5E8EF]">
-                <h4 className="text-xs font-bold text-[#0D1935] mb-4 uppercase tracking-wider">
-                  Provider Fulfilment Progress
-                </h4>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div className="p-3 bg-white rounded-xl border border-emerald-200 flex items-center gap-2.5">
-                    <CheckCircle2 className="w-4 h-4 text-[#1E8E5A] shrink-0" />
-                    <div>
-                      <div className="text-xs font-bold text-[#0D1935]">1. Request Verified</div>
-                      <div className="text-[10px] text-slate-500">Security check passed</div>
-                    </div>
-                  </div>
-                  <div className="p-3 bg-white rounded-xl border border-amber-300 flex items-center gap-2.5">
-                    <Clock className="w-4 h-4 text-amber-600 shrink-0 animate-spin" />
-                    <div>
-                      <div className="text-xs font-bold text-[#0D1935]">2. Packaging &amp; Dispatch</div>
-                      <div className="text-[10px] text-slate-500">Royal Mail 1st Class</div>
-                    </div>
-                  </div>
-                  <div className="p-3 bg-white/60 rounded-xl border border-slate-200 flex items-center gap-2.5 opacity-60">
-                    <Smartphone className="w-4 h-4 text-slate-400 shrink-0" />
-                    <div>
-                      <div className="text-xs font-bold text-[#0D1935]">3. Network Activation</div>
-                      <div className="text-[10px] text-slate-500">Upon receiving new SIM</div>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Guidance Message */}
-              <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 flex flex-col gap-1 text-xs text-slate-600 leading-5">
-                <span className="font-semibold text-[#0D1935]">Next steps:</span>
-                <p>
-                  1. Your replacement SIM will arrive in a discrete Royal Mail envelope within 1–2
-                  working days.
-                </p>
-                <p>
-                  2. Keep your current SIM inside your phone — it will continue working normally until
-                  you activate the new replacement.
-                </p>
-                <p>
-                  3. Once delivered, return to this dashboard and tap &ldquo;Activate replacement
-                  SIM&rdquo; to complete the network swap.
-                </p>
-              </div>
-
-              {/* Navigation Back */}
-              <div className="pt-2 flex items-center justify-between border-t border-slate-100">
-                <Link
-                  href="/dashboard/sim-and-esim"
-                  className="px-5 py-2.5 rounded-xl bg-[#0D1935] hover:bg-[#152852] text-white text-xs font-bold transition flex items-center gap-2"
-                >
-                  <ArrowLeft className="w-4 h-4" />
-                  <span>Return to SIM &amp; eSIM Overview</span>
-                </Link>
-                <Link
-                  href="/dashboard/support"
-                  className="text-xs font-semibold text-[#E01C5B] hover:underline"
-                >
-                  Need assistance with your replacement?
-                </Link>
-              </div>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
         </div>
       </div>
 
-      {/* ════════════════════════════════════════════════════════════════════════ */}
-      {/* EMERGENCY LOSS BARRING MODAL */}
-      {/* ════════════════════════════════════════════════════════════════════════ */}
-      {lossModalOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 flex flex-col gap-4">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-red-100 text-red-600 flex items-center justify-center shrink-0">
-                  <PhoneOff className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-bold text-[#0D1935]">
-                    Emergency Line Suspension
-                  </h3>
-                  <p className="text-xs text-slate-500">Protect against fraud &amp; misuse</p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setLossModalOpen(false)}
-                className="p-1.5 text-slate-400 hover:text-slate-700 rounded-xl cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            {barResult ? (
-              <div className="flex flex-col gap-3 py-2">
-                <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs leading-5">
-                  <div className="font-bold flex items-center gap-1.5 text-sm text-emerald-900 mb-1">
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>Line Successfully Suspended</span>
-                  </div>
-                  {barResult.message}
-                </div>
-                <div className="text-[11px] text-slate-500">
-                  Suspended at: {barResult.barredAt} · Ref: {barResult.caseId}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setLossModalOpen(false)}
-                  className="w-full py-2.5 bg-[#0D1935] hover:bg-[#152852] text-white rounded-xl text-xs font-bold transition mt-2 cursor-pointer"
-                >
-                  Done
-                </button>
-              </div>
-            ) : (
-              <div className="flex flex-col gap-3.5 py-2">
-                <p className="text-xs text-slate-600 leading-5">
-                  Suspending your mobile number will immediately block all incoming calls, outgoing
-                  calls, SMS messages, and mobile data roaming on the live network.
-                </p>
-                <div className="p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-700 leading-4 font-medium">
-                  Use this option if your device was stolen to prevent hackers from receiving your
-                  banking or email security codes.
-                </div>
-                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-100">
-                  <button
-                    type="button"
-                    onClick={() => setLossModalOpen(false)}
-                    className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-500 hover:bg-slate-100 cursor-pointer"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    onClick={handleExecuteEmergencyBar}
-                    disabled={isBarring}
-                    className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold transition flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-                  >
-                    {isBarring ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span>Sending network bar...</span>
-                      </>
-                    ) : (
-                      <span>Yes, suspend my line now</span>
-                    )}
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
-
-      {/* Shared Dashboard Modals */}
-      <BoosterModal
-        isOpen={boosterOpen}
-        onClose={() => setBoosterOpen(false)}
-        currentRemainingGb={12}
-        onApplyBooster={() => {
-          setBoosterOpen(false);
-          showToast("Booster added successfully", "success");
-        }}
-      />
-      <ReportActivityModal
-        isOpen={reportOpen}
-        onClose={() => setReportOpen(false)}
-        onSubmit={(_note: string) => {
-          setReportOpen(false);
-          showToast("Report submitted successfully", "success");
-        }}
-      />
+      <BoosterModal isOpen={boosterOpen} onClose={() => setBoosterOpen(false)} currentRemainingGb={0} onApplyBooster={() => setBoosterOpen(false)} />
       <ComparePlansModal
         isOpen={comparePlansOpen}
         onClose={() => setComparePlansOpen(false)}
-        onSelectPlan={(planName) => {
-          setComparePlansOpen(false);
-          showToast(`Selected ${planName}`, "info");
-        }}
+        currentPlanName={currentLine?.plan?.name || ""}
+        onSelectPlan={() => setComparePlansOpen(false)}
+      />
+      <LostStolenModal
+        isOpen={lostOpen}
+        onClose={() => setLostOpen(false)}
+        onReported={() => setIncidentRefresh((n) => n + 1)}
       />
     </div>
+  );
+}
+
+export default function ReplaceSimPage() {
+  return (
+    <Suspense fallback={null}>
+      <ReplaceSimInner />
+    </Suspense>
   );
 }

@@ -10,6 +10,7 @@ const ORIGIN = "https://zoikomobile.co.uk";
 const PATHS = [
   "/",
   publicPath("/plans"),
+  "/compare-plans",
   publicPath("/30-day-plan"),
   publicPath("/business-deals_sim-only-plans"),
   "/data-only-plans",

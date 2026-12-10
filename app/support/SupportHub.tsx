@@ -672,7 +672,7 @@ export function SupportHub() {
 
           <div className="flex-1 grid grid-cols-1 md:grid-cols-3 gap-3">
             <Link
-              href="/dashboard/sim-and-esim/replace"
+              href="/lost-or-stolen-sim"
               className="px-4 py-3 bg-white hover:border-[#C8104E]/50 rounded-xl shadow-[0px_2px_8px_0px_rgba(200,16,78,0.06)] border border-rose-200 flex items-center justify-between gap-2.5 transition"
             >
               <div className="flex items-center gap-2.5 min-w-0">
@@ -684,7 +684,7 @@ export function SupportHub() {
                     Lost or stolen SIM
                   </div>
                   <div className="text-slate-600 text-xs">
-                    Secure your number
+                    Call our team, no sign-in needed
                   </div>
                 </div>
               </div>
@@ -910,6 +910,9 @@ export function SupportHub() {
               </h3>
               <p className="mt-1 text-slate-700 text-xs leading-5">
                 Mon–Fri, 8am–8pm &nbsp;|&nbsp; Sat–Sun, 9am–6pm
+              </p>
+              <p className="mt-0.5 text-slate-600 text-[11px] leading-4">
+                General support. For a lost or stolen phone or SIM, use the urgent help card above.
               </p>
               <a
                 href="tel:03330040333"

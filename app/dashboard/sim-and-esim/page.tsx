@@ -49,9 +49,10 @@ import {
 } from "../../services/simOrderHistoryApi";
 import {
   BoosterModal,
-  ReportActivityModal,
+  // ReportActivityModal, // replaced by LostStolenModal (real report, CT-004)
   ComparePlansModal,
 } from "../components/DashboardModals";
+import { IncidentBanners, LostStolenModal } from "../components/LostStolen";
 
 // Real BeQuick API Helper
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -262,6 +263,8 @@ export default function SimAndEsimPage() {
     postcode?: string;
   }>({});
   const [isOrderingPsim, setIsOrderingPsim] = useState<boolean>(false);
+
+  const [incidentRefresh, setIncidentRefresh] = useState<number>(0);
 
   const [pauseLineModalOpen, setPauseLineModalOpen] = useState<boolean>(false);
   const [pauseDuration, setPauseDuration] = useState<string>("30");
@@ -1046,8 +1049,8 @@ export default function SimAndEsimPage() {
                   Phone or SIM lost or stolen?
                 </div>
                 <div className="text-xs text-[#3B4A68] leading-4 mt-0.5">
-                  Report it now so we can help secure your number. You can do
-                  this even if you don&apos;t have your phone.
+                  Report it now so our team can act. You can do this even if
+                  you don&apos;t have your phone.
                 </div>
               </div>
             </div>
@@ -1059,6 +1062,9 @@ export default function SimAndEsimPage() {
               Report lost or stolen
             </button>
           </div>
+
+          {/* Open lost/stolen reports (status + wording come from the backend) */}
+          <IncidentBanners refreshKey={incidentRefresh} />
 
           {/* Quick jump to SIM Order History */}
           <div className="flex items-center justify-between text-xs text-[#5E6E8C] pt-1">
@@ -1443,10 +1449,8 @@ export default function SimAndEsimPage() {
                       <button
                         type="button"
                         onClick={() => {
-                          if (!hasActiveLine) {
-                            showToast("You need an active SIM to report as lost or stolen.", "info");
-                            return;
-                          }
+                          // Always reachable, even with no active line or if line data failed to load:
+                          // the pop-up falls back to the phone route. (Was: blocked with "You need an active SIM…")
                           setReportOpen(true);
                         }}
                         className="w-full py-2.5 flex items-center gap-3 text-left hover:bg-slate-50/70 transition cursor-pointer"
@@ -2160,6 +2164,7 @@ export default function SimAndEsimPage() {
         }}
       />
 
+      {/* Real lost/stolen report (CT-004). Old version only showed a toast and sent nothing, kept for reference:
       <ReportActivityModal
         isOpen={reportOpen}
         onClose={() => setReportOpen(false)}
@@ -2170,6 +2175,12 @@ export default function SimAndEsimPage() {
             "success"
           );
         }}
+      />
+      */}
+      <LostStolenModal
+        isOpen={reportOpen}
+        onClose={() => setReportOpen(false)}
+        onReported={() => setIncidentRefresh((n) => n + 1)}
       />
 
       <ComparePlansModal

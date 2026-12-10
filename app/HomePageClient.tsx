@@ -1315,7 +1315,7 @@ export default function ZoikoMobileHome() {
             <ChevronRight className="w-4 h-4 text-[#E01C5B] group-hover:translate-x-0.5 transition-transform" />
           </Link>
           <Link
-            href="/dashboard/support"
+            href="/lost-or-stolen-sim"
             className="flex-1 py-1.5 md:py-0 px-3 text-center text-sm sm:text-base font-bold text-[#0D382D] hover:text-[#E01C5B] transition flex items-center justify-center gap-1.5 group"
           >
             <span>Lost or stolen SIM</span>
