@@ -7,6 +7,7 @@ import type { StripeElementsOptions } from "@stripe/stripe-js";
 import { isLoggedIn as checkIsLoggedIn, getUser, getToken } from "../utils/auth";
 import { useCart } from "../context/CartContext";
 import { type Promotion } from "../config/promotions"; // getActivePromotion: auto-fill disabled, see below
+import { HOLIDAY_OFFER, isHolidayOfferOpen } from "../config/holidayOffer";
 import { BadgeCheck, CalendarDays, Check, CreditCard, Lock, Mail, Minus, Plus, QrCode, ShieldCheck, ShoppingBag, Signal, Smartphone, Ticket, Trash2, Truck, UserRound } from "lucide-react";
 import { listSavedCards, cardBrandLabel, cardExpiryLabel, type SavedCardsList } from "../utils/savedCardsApi";
 
@@ -294,6 +295,19 @@ const Modal = ({
 
 // ── Main Component ────────────────────────────────────────────────────────────
 
+/**
+ * HOLIDAY-OFFER is for personal SIM-only plans. The backend decides WHICH plans (the coupon's plan list in admin):
+ * it checks the code against the basket at create-intent and answers COUPON_INVALID otherwise.
+ * This only decides whether to pre-fill the code; the customer still clicks Apply.
+ */
+function isHolidayCandidate(item: CartItem): boolean {
+  const raw = item._raw as RawCartItem & { metadata?: { publicSectorDiscount?: boolean } };
+  if (raw.type !== "plan") return false;
+  if (raw.metadata?.publicSectorDiscount) return false;
+  const cat = (item.category || "").toLowerCase();
+  return /sim.?only/.test(cat) && !/business|data/.test(cat);
+}
+
 export default function CheckoutPage() {
   const stripeFormRef = useRef<StripePaymentFormRef>(null);
   const [showOrderErrorPopup, setShowOrderErrorPopup] = useState(false);
@@ -337,6 +351,7 @@ export default function CheckoutPage() {
   // Live site-wide promotion whose code was pre-filled into the coupon box.
   const [prefilledPromo, setPrefilledPromo] = useState<Promotion | null>(null);
   const promoPrefillDone = useRef(false);
+  const holidayPrefillDone = useRef(false);
   const [checkoutIssue, setCheckoutIssue] = useState<CheckoutIssue | null>(null);
   // Discount confirmed by the customer after the server recalculated it (409 PRICE_CHANGED).
   const [serverDiscount, setServerDiscount] = useState<number | null>(null);
@@ -583,6 +598,26 @@ export default function CheckoutPage() {
     !discountData &&
     !couponMessage &&
     coupon.trim().toUpperCase() === prefilledPromo.code;
+
+  // Pre-fill HOLIDAY-OFFER into the coupon box for a personal SIM-only basket while the offer is open.
+  // Waits for the cart; skips public sector / student baskets; never overwrites a code the customer typed;
+  // never re-adds it once removed. The customer clicks Apply themselves.
+  useEffect(() => {
+    if (!cartHydrated || holidayPrefillDone.current) return;
+    holidayPrefillDone.current = true;
+    if (hasPublicSectorDiscount) return;
+    if (!(cart.length > 0 && cart.every(isHolidayCandidate) && isHolidayOfferOpen())) return;
+    void Promise.resolve().then(() => {
+      setCoupon((current) => (current.trim() ? current : HOLIDAY_OFFER.code));
+      setPrefilledPromo({
+        code: HOLIDAY_OFFER.code,
+        label: "Christmas offer",
+        hint: `Christmas offer code added. Click Apply to save ${HOLIDAY_OFFER.percent}% on your first ${HOLIDAY_OFFER.discountedMonths} months.`,
+        startsAt: HOLIDAY_OFFER.startsAt,
+        endsAt: HOLIDAY_OFFER.endsAt,
+      });
+    });
+  }, [cartHydrated, cart, hasPublicSectorDiscount]);
 
   const handleApplyCoupon = async () => {
     const user = JSON.parse(localStorage.getItem("zoiko_user") ?? "null");
