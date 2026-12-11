@@ -57,6 +57,78 @@ html {
   scroll-behavior: smooth;
 }
 
+@keyframes holidayFloat {
+  0%,
+  100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+@keyframes holidayFloatTilt {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(-1.5deg);
+  }
+  50% {
+    transform: translateY(-9px) rotate(1deg);
+  }
+}
+
+@keyframes holidayDrift {
+  0%,
+  100% {
+    transform: translateY(0px) rotate(0deg);
+  }
+  50% {
+    transform: translateY(-10px) rotate(8deg);
+  }
+}
+
+@keyframes holidayTwinkle {
+  0%,
+  100% {
+    opacity: 0.45;
+    transform: scale(0.95);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1.12);
+  }
+}
+
+.animate-holiday-float {
+  animation: holidayFloat 4.2s ease-in-out infinite;
+}
+
+.animate-holiday-float-tilt {
+  animation: holidayFloatTilt 5s ease-in-out infinite;
+}
+
+.animate-holiday-drift {
+  animation: holidayDrift 7s ease-in-out infinite;
+}
+
+.animate-holiday-drift-slow {
+  animation: holidayDrift 9.5s ease-in-out infinite reverse;
+}
+
+.animate-holiday-twinkle {
+  animation: holidayTwinkle 3.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-holiday-float,
+  .animate-holiday-float-tilt,
+  .animate-holiday-drift,
+  .animate-holiday-drift-slow,
+  .animate-holiday-twinkle {
+    animation: none !important;
+  }
+}
+
 /* ─── Rounded dropdown lists ───────────────────────────────────────────
    The open list of a native <select> is drawn by the browser and normally
    can't be styled. Chromium 135+ supports `appearance: base-select`, which

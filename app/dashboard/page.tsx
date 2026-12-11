@@ -591,15 +591,17 @@ export default function DashboardPage() {
               isPrimary: idx === 0,
             };
           });
-          // Orders that are paid or pending but not a line yet.
-          const pendingOrders: LineOption[] = (ld?.pending_orders || []).map((o) => ({
-            id: `order-${o.order_reference}`,
-            number: "Number pending",
-            planName: "Zoiko SIM Plan",
-            status: "Order in progress",
-            simType: o.sim_type === "esim" ? "eSIM" : "Physical SIM",
-            renewDate: "—",
-          }));
+          // Orders that are paid but not a line yet. Unpaid, failed or refunded orders are not shown.
+          const pendingOrders: LineOption[] = (ld?.pending_orders || [])
+            .filter((o) => o.payment_status === "paid")
+            .map((o) => ({
+              id: `order-${o.order_reference}`,
+              number: "Number pending",
+              planName: "Zoiko SIM Plan",
+              status: "Order in progress",
+              simType: o.sim_type === "esim" ? "eSIM" : "Physical SIM",
+              renewDate: "—",
+            }));
           const all = [...mapped, ...pendingOrders];
           if (all.length > 0) {
             setLines(all);
