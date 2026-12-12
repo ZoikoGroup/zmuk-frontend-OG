@@ -6,6 +6,7 @@ import Footer from "./components/footer";
 import { CartProvider } from "./context/CartContext";
 import ChatbotWidget from "./components/ChatbotWidget";
 import BlackFridayPopup from "./components/BlackFridayPopup";
+import HolidayPopup from "./components/HolidayPopup";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -51,6 +52,7 @@ export default function RootLayout({
           <Footer />
           <ChatbotWidget />
           <BlackFridayPopup />
+          <HolidayPopup />
         </CartProvider>
       </body>
     </html>
