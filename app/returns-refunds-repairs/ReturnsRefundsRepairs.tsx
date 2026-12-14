@@ -808,10 +808,10 @@ export default function ReturnsRefundsRepairs() {
                   Call us
                 </div>
                 <a
-                  href="tel:03330040333"
+                  href="tel:+442071646399"
                   className="mt-1.5 block text-[12.5px] font-bold text-[#c8104e] hover:underline"
                 >
-                  0333 004 0333
+                  +44 207 164 6399
                 </a>
                 <p className="mt-1 text-[11px] leading-[14px] text-slate-500">
                   Mon–Fri, 8am–8pm

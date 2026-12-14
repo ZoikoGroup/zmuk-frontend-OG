@@ -380,7 +380,7 @@ export default function PrivacyPolicy() {
               <div className="space-y-4">
                 <p>Berkeley Suite, 35 Berkeley Square,<br/>Mayfair, London W1J 5BF</p>
                 <p><strong>Email:</strong> <a href="mailto:info@zoikomobile.co.uk" className="text-[#49a873] hover:underline">info@zoikomobile.co.uk</a></p>
-                <p><strong>Telephone:</strong> +44 7071 646 399</p>
+                <p><strong>Telephone:</strong> +44 207 164 6399</p>
               </div>
             </Callout>
 

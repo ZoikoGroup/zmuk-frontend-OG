@@ -911,12 +911,12 @@ function DevicesList({ variant = "all" }: { variant?: "all" | "refurbished" }) {
               <span className="block text-xs text-gray-500">Virtual assistant · human help in staffed hours</span>
             </span>
           </button>
-          <a href="tel:03330040333" className="flex items-center gap-3">
+          <a href="tel:+442071646399" className="flex items-center gap-3">
             <Phone className="w-5 h-5 text-[#E01C5B]" />
             <span>
               <span className="block text-sm font-bold text-[#0D1935] dark:text-white">Call us</span>
-              <span className="block text-xs font-semibold text-[#E01C5B] underline">0333 004 0333</span>
-              <span className="block text-xs text-gray-500">Mon–Fri, 8am–8pm | Sat–Sun, 9am–6pm</span>
+              <span className="block text-xs font-semibold text-[#E01C5B] underline">+44 207 164 6399</span>
+              <span className="block text-xs text-gray-500">Mon–Fri, 8am–8pm | Sat, 9am–5pm</span>
             </span>
           </a>
           {/* PREVIOUS: <a href="mailto:help@zoikomobile.co.uk"> (does nothing without a mail app) */}
