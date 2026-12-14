@@ -839,10 +839,10 @@ export function Allplans() {
             </div>
             <div className="mt-5 pt-1">
               <a
-                href="tel:+448000488400"
+                href="tel:+442071646399"
                 className="inline-flex items-center gap-1 text-base font-bold text-[#E01C5B] hover:underline"
               >
-                <span>+44 800 048 8400</span>
+                <span>+44 207 164 6399</span>
               </a>
             </div>
           </div>

@@ -6,9 +6,10 @@ import StripePaymentForm, { StripePaymentFormRef } from "../components/StripePay
 import type { StripeElementsOptions } from "@stripe/stripe-js";
 import { isLoggedIn as checkIsLoggedIn, getUser, getToken } from "../utils/auth";
 import { useCart } from "../context/CartContext";
+import { openChat } from "../components/ChatbotWidget";
 import { type Promotion } from "../config/promotions"; // getActivePromotion: auto-fill disabled, see below
 import { HOLIDAY_OFFER, isHolidayOfferOpen } from "../config/holidayOffer";
-import { BadgeCheck, CalendarDays, Check, CreditCard, Lock, Mail, Minus, Plus, QrCode, ShieldCheck, ShoppingBag, Signal, Smartphone, Ticket, Trash2, Truck, UserRound } from "lucide-react";
+import { ArrowLeftRight, BadgeCheck, CalendarDays, ChevronRight, Database, Headphones, MessageCircle, Phone, Plane, ShoppingCart, Users, Check, CreditCard, Lock, Mail, Minus, Plus, QrCode, ShieldCheck, ShoppingBag, Signal, Smartphone, Ticket, Trash2, Truck, UserRound } from "lucide-react";
 import { listSavedCards, cardBrandLabel, cardExpiryLabel, type SavedCardsList } from "../utils/savedCardsApi";
 
 
@@ -1106,33 +1107,115 @@ export default function CheckoutPage() {
 
   // ── Empty Cart ────────────────────────────────────────────────────────────
   if (cart.length === 0) {
+    const explore = [
+      { href: "/sim-only-plans", Icon: Smartphone, title: "SIM-only plans", text: "Flexible, great value UK plans." },
+      { href: "/devices", Icon: Smartphone, title: "Phones", text: "The latest smartphones on flexible terms." },
+      { href: "/devices", Icon: Headphones, title: "Accessories", text: "Essentials for your device, from cases to chargers." },
+      { href: "/business-sim-plans", Icon: Users, title: "Business SIMs", text: "Flexible, cost-effective mobile plans for businesses." },
+      { href: "/roaming-included-in-plans", Icon: Plane, title: "Roaming", text: "Stay connected abroad with simple roaming options." },
+      { href: "/top-up", Icon: Database, title: "Top-up plans", text: "Add credit and stay in control." },
+    ];
+    const reassurance = [
+      { Icon: Truck, title: "Fast UK delivery", text: "Get your SIM or device quickly, at no extra cost." },
+      { Icon: ArrowLeftRight, title: "Easy switching", text: "Keep your number in a few simple steps." },
+      { Icon: Headphones, title: "UK-based support", text: "Speak to our friendly UK team." },
+      { Icon: ShieldCheck, title: "Secure & trusted", text: "Your data and payments are protected." },
+    ];
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-gradient-to-b from-[#FFF5FA] to-gray-50 px-4 py-16 text-center">
-        <div className="mb-6 flex h-36 w-36 items-center justify-center rounded-full bg-[#e6007e]/10 ring-8 ring-[#e6007e]/5">
-          <svg className="h-16 w-16 text-[#e6007e]" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={1.5}
-              d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"
-            />
-          </svg>
-        </div>
-        <h2 className="mb-2 text-3xl font-black text-gray-900">Your cart is empty</h2>
-        <p className="mb-8 text-gray-500">Looks like you haven&apos;t added a plan yet.</p>
-        <div className="flex flex-col gap-3 sm:flex-row">
-          <a
-            href="/sim-only-plans"
-            className="inline-flex items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#e6007e] to-[#A3157A] px-6 py-3.5 text-sm font-extrabold text-white shadow-[0_12px_28px_rgba(230,0,126,0.3)] transition hover:scale-[1.02]"
-          >
-            Browse SIM plans
-          </a>
-          <a
-            href="/devices"
-            className="inline-flex items-center justify-center gap-2 rounded-2xl border-2 border-gray-200 bg-white px-6 py-3.5 text-sm font-bold text-gray-700 transition hover:border-[#e6007e]/40"
-          >
-            Shop devices
-          </a>
+      <div className="bg-white px-4 pb-16 pt-10 sm:px-6">
+        <div className="mx-auto max-w-[1256px]">
+          {/* Empty state */}
+          <section className="rounded-[28px] border border-[#F8D5E5] bg-gradient-to-br from-[#FFF1F7] via-white to-[#FCE4EF] px-6 py-14 text-center shadow-sm sm:py-16">
+            <div className="mx-auto mb-6 flex h-36 w-36 items-center justify-center rounded-full bg-[#e6007e]/10">
+              <div className="flex h-24 w-24 items-center justify-center rounded-full bg-[#e6007e]/10">
+                <ShoppingCart className="h-12 w-12 text-[#E01C5B]" strokeWidth={1.8} />
+              </div>
+            </div>
+            <h1 className="text-4xl font-black text-[#0B3D2E] sm:text-5xl">Your cart is empty</h1>
+            <p className="mx-auto mt-4 max-w-[560px] text-base leading-7 text-gray-700">
+              You haven&apos;t added a plan or device to your cart yet. Browse our great value SIM plans, the latest phones and more.
+            </p>
+            <div className="mt-8 flex flex-col items-center justify-center gap-4 sm:flex-row">
+              <a
+                href="/sim-only-plans"
+                className="inline-flex min-w-[260px] items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#E01C5B] to-[#C2185B] px-6 py-4 text-base font-extrabold text-white shadow-[0_12px_28px_rgba(224,28,91,0.3)] transition hover:brightness-110"
+              >
+                Browse SIM plans <ChevronRight className="h-4 w-4" />
+              </a>
+              <a
+                href="/devices"
+                className="inline-flex min-w-[260px] items-center justify-center gap-2 rounded-xl border border-[#F0D5E0] bg-white px-6 py-4 text-base font-extrabold text-[#0B3D2E] transition hover:border-[#E01C5B]/50"
+              >
+                Shop devices <ChevronRight className="h-4 w-4" />
+              </a>
+            </div>
+          </section>
+
+          {/* Explore */}
+          <h2 className="mt-14 text-3xl font-black text-[#0B3D2E]">Explore Zoiko Mobile</h2>
+          <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-6">
+            {explore.map(({ href, Icon, title, text }) => (
+              <a
+                key={title}
+                href={href}
+                className="group flex flex-col rounded-2xl border border-gray-200 bg-white p-5 transition hover:border-[#E01C5B]/40 hover:shadow-md"
+              >
+                <Icon className="h-8 w-8 text-[#E01C5B]" strokeWidth={1.6} />
+                <span className="mt-5 flex items-center gap-1 text-lg font-extrabold text-[#0B3D2E]">
+                  {title} <ChevronRight className="h-4 w-4 text-[#E01C5B]" />
+                </span>
+                <span className="mt-2 text-sm leading-6 text-gray-600">{text}</span>
+              </a>
+            ))}
+          </div>
+
+          {/* Help */}
+          <section className="mt-8 flex flex-col gap-5 rounded-2xl bg-[#FCE6EF] p-6 lg:flex-row lg:items-center">
+            <div className="flex flex-1 items-center gap-5">
+              <span className="flex h-[72px] w-[72px] shrink-0 items-center justify-center rounded-2xl bg-[#0B3D2E] text-white">
+                <Headphones className="h-8 w-8" />
+              </span>
+              <div>
+                <h2 className="text-2xl font-black text-[#0B3D2E]">Need help? Talk to our UK team.</h2>
+                <p className="mt-1 text-sm leading-6 text-gray-700">
+                  Friendly, expert support for your plan, device, order or account &ndash; we&apos;re here to help.
+                </p>
+                <p className="mt-1 text-xs text-gray-600">Mon&ndash;Fri 08:00&ndash;20:00, Sat 09:00&ndash;17:00 (UK time)</p>
+              </div>
+            </div>
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <a
+                href="tel:+442071646399"
+                className="inline-flex items-center gap-3 rounded-xl border border-[#F0D5E0] bg-white px-5 py-3 text-[#0B3D2E] transition hover:border-[#E01C5B]/50"
+              >
+                <Phone className="h-6 w-6 text-[#0B3D2E]" />
+                <span className="leading-tight">
+                  <span className="block text-xs text-gray-600">Call us</span>
+                  <span className="block text-lg font-extrabold">+44 207 164 6399</span>
+                </span>
+              </a>
+              <button
+                type="button"
+                onClick={openChat}
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#F0D5E0] bg-white px-7 py-3 text-lg font-extrabold text-[#0B3D2E] transition hover:border-[#E01C5B]/50"
+              >
+                <MessageCircle className="h-5 w-5" /> Live chat
+              </button>
+            </div>
+          </section>
+
+          {/* Reassurance */}
+          <section className="mt-6 grid grid-cols-1 gap-5 rounded-2xl bg-[#F1F4EA] p-6 sm:grid-cols-2 lg:grid-cols-4">
+            {reassurance.map(({ Icon, title, text }) => (
+              <div key={title} className="flex items-start gap-3">
+                <Icon className="mt-1 h-7 w-7 shrink-0 text-[#0B3D2E]" strokeWidth={1.6} />
+                <div>
+                  <div className="font-extrabold text-[#0B3D2E]">{title}</div>
+                  <div className="text-sm leading-6 text-gray-600">{text}</div>
+                </div>
+              </div>
+            ))}
+          </section>
         </div>
       </div>
     );

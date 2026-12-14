@@ -1,12 +1,7 @@
-import Activateform from "./Activateform";
+import ActivateStatus from "./ActivateStatus";
 
-
-export default function page(){
-
-    return(
-        <>
-        
-      <Activateform/>
-        </>
-    );
+// The old form (Activateform.tsx) is no longer used: this page now shows the real SIM status
+// (FRONTEND_GUIDE_Activate-your-SIM, ZMUK-ACT-001).
+export default function page() {
+  return <ActivateStatus />;
 }

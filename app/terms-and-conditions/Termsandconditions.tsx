@@ -222,7 +222,7 @@ export default function TermsAndConditions() {
                     </a>
                   </p>
                   <p className="mt-1 text-sm text-gray-600 dark:text-gray-300">
-                    <span className="font-semibold">Telephone:</span> +44 7071 646 399
+                    <span className="font-semibold">Telephone:</span> +44 207 164 6399
                   </p>
                 </div>
               )}

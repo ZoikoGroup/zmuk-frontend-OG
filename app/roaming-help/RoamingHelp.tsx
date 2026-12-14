@@ -301,8 +301,8 @@ export default function RoamingHelp() {
       "- Aircraft: Use inflight Wi-Fi; keep Airplane Mode ON.",
       "- Borders: Turn OFF Automatic Network Selection near international borders.",
       "",
-      "SUPPORT (7 days a week):",
-      "- Phone: 0333 004 0333",
+      "SUPPORT (Mon–Fri 08:00–20:00, Sat 09:00–17:00 (UK time)):",
+      "- Phone: +44 207 164 6399",
       "- Email: help@zoikomobile.co.uk",
       "- Emergency in EU/EEA: 112 | US/Canada: 911",
     ].join("\n");
@@ -988,7 +988,7 @@ export default function RoamingHelp() {
                 <span>Chat with Zovie</span>
               </button>
               <a
-                href="tel:03330040333"
+                href="tel:+442071646399"
                 className="inline-flex min-h-[46px] items-center gap-2.5 rounded-full border-2 border-white bg-white px-[18px] text-[16px] font-extrabold text-[#c80f57] transition hover:bg-[#fff4f7]"
               >
                 <Phone className="h-[18px] w-[18px]" />

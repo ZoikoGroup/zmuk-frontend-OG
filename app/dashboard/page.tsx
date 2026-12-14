@@ -26,9 +26,7 @@ import {
   ComparePlansModal,
 } from "./components/DashboardModals";
 
-// Real BeQuick API Helper
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-import beQuick from "../utils/dasdbeQuickApi";
+
 import { getLines } from "./add-new-number/addLineApi";
 import { listSavedCards } from "../utils/savedCardsApi";
 import {
@@ -172,7 +170,7 @@ export default function DashboardPage() {
     setTimeout(() => setToast(null), 3500);
   };
 
-  // ── Fetch session & Live BeQuick Data ──
+  // ── Fetch session & live data from our backend ──
   const loadDynamicDashboard = useCallback(async () => {
     try {
       const now = new Date();
@@ -244,7 +242,7 @@ export default function DashboardPage() {
       setLastPaymentDate("—");
 
       let foundSubscriberId: string | number | null = null;
-      let fetchedOrders: BillItem[] = [];
+      const fetchedOrders: BillItem[] = []; // (was `let`: only the old BeQuick code below reassigned it)
 
       const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 
@@ -335,6 +333,11 @@ export default function DashboardPage() {
         setLastPaymentDate(fetchedOrders[0].billDate);
       }
 
+      // BeQuick is no longer used on this page. Lines come only from OUR backend (GET /api/v1/lines/, below);
+      // bills/orders come from the backend order lists above.
+      if (foundSubscriberId) setSubscriberId(foundSubscriberId);
+
+      /* Previous version (looked up the BeQuick subscriber, lines, plan details, current bill and orders), kept for reference:
       // 2. Query BeQuick subscriber by email if not found in Django
       if (!foundSubscriberId) {
         try {
@@ -520,6 +523,7 @@ export default function DashboardPage() {
           setLastPaymentDate(fetchedOrders[0].billDate);
         }
       }
+      */
 
       // The number selector now uses OUR backend lines (GET /api/v1/lines/) as the main source, so
       // every line shows its real status. BeQuick lines above are only used when the backend has
@@ -608,7 +612,7 @@ export default function DashboardPage() {
             setActiveLineId((prev) => (all.some((l) => l.id === prev) ? prev : all[0].id));
           }
         } catch {
-          // no lines from the backend: keep whatever BeQuick returned
+          // no lines from the backend
         }
       }
 
@@ -728,7 +732,8 @@ export default function DashboardPage() {
 
   // Initial data load on mount & live cross-tab/page synchronization
   useEffect(() => {
-    loadDynamicDashboard();
+    // Deferred one tick so the effect itself does not set state synchronously.
+    void Promise.resolve().then(loadDynamicDashboard);
     const handleSync = () => loadDynamicDashboard();
     window.addEventListener("zoiko-booster-updated", handleSync);
     window.addEventListener("zoiko-lines-updated", handleSync);
@@ -826,6 +831,7 @@ export default function DashboardPage() {
     const updated = [...lines, newLine];
     setLines(updated);
 
+    /* Previous version (also created the line in BeQuick), kept for reference:
     if (subscriberId) {
       try {
         beQuick
@@ -839,6 +845,7 @@ export default function DashboardPage() {
           .catch(() => {});
       } catch {}
     }
+    */
 
     setDataMetrics((prev) => ({
       ...prev,
@@ -1067,7 +1074,7 @@ export default function DashboardPage() {
             onOpenBoosterModal={() => setBoosterOpen(true)}
           />
 
-          {/* If logged in but no active BeQuick lines */}
+          {/* If logged in but no lines from the backend */}
           {!isDemo && lines.length === 0 && (
             <div className="w-full p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
               <div>

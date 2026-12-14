@@ -915,10 +915,10 @@ export function SupportHub() {
                 General support. For a lost or stolen phone or SIM, use the urgent help card above.
               </p>
               <a
-                href="tel:03330040333"
+                href="tel:+442071646399"
                 className="mt-1 inline-block text-[#C8104E] hover:underline text-xl font-extrabold leading-7"
               >
-                0333 004 0333
+                +44 207 164 6399
               </a>
             </div>
           </div>
