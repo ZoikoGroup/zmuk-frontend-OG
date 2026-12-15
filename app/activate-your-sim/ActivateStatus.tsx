@@ -436,10 +436,28 @@ export default function ActivateStatus() {
             <>
               {data.orders.length === 0 && (
                 <div className={card}>
-                  <h2 className="text-xl font-extrabold text-[#0B3D2E] dark:text-white">No SIM orders found</h2>
-                  <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">
-                    We couldn’t find a recent SIM order on this account. If you bought a SIM as a guest, use your order reference instead.
-                  </p>
+                  <h2 className="text-xl font-extrabold text-[#0B3D2E] dark:text-white">You have no SIM orders to check right now.</h2>
+                  {signedIn ? (
+                    <div className="mt-4 flex flex-wrap gap-3">
+                      <Link href="/dashboard/sim-and-esim" className={btnPrimary}>
+                        See your SIMs in your dashboard
+                      </Link>
+                      {/* Existing claim flow (POST /api/v1/lines/claims/) */}
+                      <Link href="/dashboard/roaming-and-travel" className={btnOutline}>
+                        Got a SIM from somewhere else? Add it to your account
+                      </Link>
+                    </div>
+                  ) : (
+                    <p className="mt-2 text-sm text-gray-600 dark:text-gray-300">Please check your order reference and try again.</p>
+                  )}
+                </div>
+              )}
+
+              {/* Account-level help case (signed in): shown once, not on every order */}
+              {signedIn && data.help_case && !data.orders.some((o) => o.help_case?.reference === data.help_case?.reference) && (
+                <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">
+                  <strong>Help request {data.help_case.reference}</strong>
+                  {data.help_case.message ? <span>: {data.help_case.message}</span> : <span>: our team has your request.</span>}
                 </div>
               )}
 
@@ -449,7 +467,7 @@ export default function ActivateStatus() {
                   order={o}
                   signedIn={signedIn}
                   busy={busy}
-                  help={helpByOrder[o.order_ref] || o.help_case || (signedIn ? data.help_case : null) || null}
+                  help={helpByOrder[o.order_ref] || o.help_case || null}
                   onAsk={(k) => ask(k, o.order_ref)}
                   onError={handleError}
                 />
@@ -506,7 +524,9 @@ function OrderCard({
   const active = order.state === "SIM_ACTIVE";
   const na = order.next_action;
   const hasPhysical = order.sims.some((s) => s.sim_type === "psim");
-  const showSimNumber = hasPhysical && !active && order.state !== "PAYMENT_NOT_CONFIRMED" && order.state !== "NO_SIM_IN_ORDER";
+  const showSimNumber = hasPhysical && !active && order.state !== "PAYMENT_IN_PROGRESS" &&
+    order.state !== "PAYMENT_NOT_CONFIRMED" &&
+    order.state !== "NO_SIM_IN_ORDER";
 
   return (
     <article className={card} aria-label={`Order ${order.order_ref}`}>

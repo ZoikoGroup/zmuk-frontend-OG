@@ -18,7 +18,7 @@ const SALE_END = new Date(HOLIDAY_OFFER.endsAt).getTime();
 
 let dismissedThisLoad = false;
 
-const HIDDEN_PREFIXES = ["/holiday-sale", "/checkout", "/dashboard", "/login", "/reset-password"];
+const HIDDEN_PREFIXES = ["/holiday-sale", "/returns-refunds-repairs", "/checkout", "/dashboard", "/login", "/reset-password"];
 
 function getTimeLeft(target: number, now: number) {
   const diff = Math.max(0, target - now);

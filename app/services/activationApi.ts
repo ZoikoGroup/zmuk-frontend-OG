@@ -13,6 +13,7 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 const BASE = `${API_BASE}/api/v1/activation`;
 
 export type ActivationState =
+  | "PAYMENT_IN_PROGRESS"
   | "PAYMENT_NOT_CONFIRMED"
   | "NO_SIM_IN_ORDER"
   | "ORDER_CONFIRMED_CHECKING"
