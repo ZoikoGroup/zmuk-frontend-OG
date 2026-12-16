@@ -224,7 +224,7 @@ export default function MyAccountPage() {
     { label: "Account Summary", href: "/dashboard", icon: User, active: true },
     { label: "View My Bill", href: subscriberId ? `/dashboard/billing-payment/${subscriberId}` : "#", icon: FileText },
     { label: "Usage History", href: primaryLineId ? `/dashboard/plan-usages/${primaryLineId}` : "#", icon: BarChart2 },
-    { label: "Orders", href: "/dashboard/orders", icon: ShoppingBag },
+    { label: "Orders", href: "/track-order", icon: ShoppingBag },
     { label: "Subscriptions", href: "#", icon: Repeat },
     { label: "Pay My Bill", href: subscriberId ? `/dashboard/billing-payment/${subscriberId}` : "#", icon: CreditCard },
     { label: "Rewards", href: "#", icon: Gift },

@@ -315,6 +315,9 @@ export default function CheckoutPage() {
   const [orderError, setOrderError] = useState("");
   const [clientSecret, setClientSecret] = useState("");
   const [orderRef, setOrderRef] = useState("");
+  // Order-status token from create-intent (returns guide section 1). In memory only: never localStorage,
+  // sessionStorage, the URL, logs or analytics. Sent as X-Checkout-Status-Token on order-status calls.
+  const [statusToken, setStatusToken] = useState("");
   const [showThankYou, setShowThankYou] = useState(false);
   // Paid, but the account had no free line slot: the team reviews the order (sim_status "needs_review").
   // "manual" = refunded and closed by Finance/Operations (V1.4). Never show activation or eSIM steps for either.
@@ -773,6 +776,7 @@ export default function CheckoutPage() {
         if (body.clientSecret) {
           setClientSecret(body.clientSecret);
           setOrderRef(body.order_ref || "");
+          setStatusToken(body.statusToken || "");
           setPsSaving(
             (Number(body.totals?.public_sector_discount) || 0) + (Number(body.totals?.student_discount) || 0),
           );
@@ -1006,37 +1010,43 @@ export default function CheckoutPage() {
       const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "";
       let confirmed = false;
 
-      try {
-        // Step 1: Get the payment intent ID stored on the order
-        const statusRes = await fetch(`${API_BASE}/api/v1/checkout/order-status/${orderRef}/`);
-        if (statusRes.ok) {
-          const statusData = await statusRes.json();
+      // The order is now confirmed only by the Stripe webhook (checkout/confirm/ is read-only and
+      // order-status no longer returns stripe_payment_intent_id), so we just poll order-status
+      // with the status token until `processed` is true or the order has `failed`.
+      const statusHeaders: Record<string, string> = statusToken ? { "X-Checkout-Status-Token": statusToken } : {};
 
-          if (statusData.processed) {
-            confirmed = true;
-          } else if (statusData.stripe_payment_intent_id) {
-            // Step 2: Confirm directly via Stripe API — no CLI or webhook needed
-            const confirmRes = await fetch(`${API_BASE}/api/v1/checkout/confirm/`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                order_ref: orderRef,
-                payment_intent_id: statusData.stripe_payment_intent_id,
-              }),
-            });
-            if (confirmRes.ok) {
-              const confirmData = await confirmRes.json();
-              if (confirmData.success) confirmed = true;
-            }
-          }
-        }
-      } catch { /* fall through to polling */ }
+      // Previous version (read the payment intent id from order-status, then called checkout/confirm/), kept for reference:
+      // try {
+      //   // Step 1: Get the payment intent ID stored on the order
+      //   const statusRes = await fetch(`${API_BASE}/api/v1/checkout/order-status/${orderRef}/`);
+      //   if (statusRes.ok) {
+      //     const statusData = await statusRes.json();
+
+      //     if (statusData.processed) {
+      //       confirmed = true;
+      //     } else if (statusData.stripe_payment_intent_id) {
+      //       // Step 2: Confirm directly via Stripe API — no CLI or webhook needed
+      //       const confirmRes = await fetch(`${API_BASE}/api/v1/checkout/confirm/`, {
+      //         method: "POST",
+      //         headers: { "Content-Type": "application/json" },
+      //         body: JSON.stringify({
+      //           order_ref: orderRef,
+      //           payment_intent_id: statusData.stripe_payment_intent_id,
+      //         }),
+      //       });
+      //       if (confirmRes.ok) {
+      //         const confirmData = await confirmRes.json();
+      //         if (confirmData.success) confirmed = true;
+      //       }
+      //     }
+      //   }
+      // } catch { /* fall through to polling */ }
 
       // Fallback — poll for webhook confirmation
       if (!confirmed) {
-        for (let i = 0; i < 8; i++) {
+        for (let i = 0; i < 15; i++) {
           try {
-            const res = await fetch(`${API_BASE}/api/v1/checkout/order-status/${orderRef}/`);
+            const res = await fetch(`${API_BASE}/api/v1/checkout/order-status/${orderRef}/`, { headers: statusHeaders });
             if (res.ok) {
               const d = await res.json();
               if (d.processed) { confirmed = true; break; }
@@ -1055,7 +1065,7 @@ export default function CheckoutPage() {
 
       // Never show a line as active from the checkout result: read sim_status from order-status.
       try {
-        const sRes = await fetch(`${API_BASE}/api/v1/checkout/order-status/${orderRef}/`);
+        const sRes = await fetch(`${API_BASE}/api/v1/checkout/order-status/${orderRef}/`, { headers: statusHeaders });
         if (sRes.ok) {
           const sData = await sRes.json();
           setSimNote(

@@ -271,7 +271,7 @@ export default function DashboardTopNav({
       desc: "View all plan purchases and SIM orders",
       keywords: "orders history purchases transactions",
       icon: ShoppingBag,
-      href: "/dashboard/orders",
+      href: "/track-order",
     },
     {
       title: "Security & account settings",

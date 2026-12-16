@@ -142,7 +142,7 @@ const QUICK_ACTIONS: QuickActionItem[] = [
   {
     title: "Track an order",
     description: "Check the status of your device or SIM order.",
-    href: "/dashboard/orders",
+    href: "/track-order",
     variant: "pink",
     icon: "track",
     keywords: "track order delivery dispatch sim device",
@@ -540,7 +540,7 @@ export function SupportHub() {
                   },
                   {
                     label: "Track orders and deliveries",
-                    href: "/dashboard/orders",
+                    href: "/track-order",
                   },
                   {
                     label: "See your support requests",

@@ -188,7 +188,7 @@ export const HELPFUL_LINKS = [
   { title: "Manage your account", desc: "Check usage, bills, plans and settings.", href: "/dashboard" },
   { title: "Top up", desc: "Add credit or a data bundle.", href: "/top-up" },
   { title: "Roaming guidance", desc: "Use your plan abroad and check costs.", href: "/roaming/rates" },
-  { title: "Track an order", desc: "See the latest on your device or SIM order.", href: "/dashboard" },
+  { title: "Track an order", desc: "See the latest on your device or SIM order.", href: "/track-order" },
 ];
 
 export const MESSAGE_MAX = 2000;

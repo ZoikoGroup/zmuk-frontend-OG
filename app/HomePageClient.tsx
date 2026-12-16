@@ -1301,7 +1301,7 @@ export default function ZoikoMobileHome() {
         {/* 4 Quick Actions Ribbon */}
         <div className="w-full bg-[#FFF5F8] border border-pink-100/70 rounded-full py-3.5 px-4 sm:px-6 flex flex-wrap md:flex-nowrap items-center divide-y md:divide-y-0 md:divide-x divide-pink-200/70 shadow-sm">
           <Link
-            href="/dashboard/orders"
+            href="/track-order"
             className="flex-1 py-1.5 md:py-0 px-3 text-center text-sm sm:text-base font-bold text-[#0D382D] hover:text-[#E01C5B] transition flex items-center justify-center gap-1.5 group"
           >
             <span>Track an order</span>
