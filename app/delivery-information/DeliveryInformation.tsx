@@ -328,8 +328,8 @@ const QUESTIONS = [
   },
 ];
 
-// Opens the "Track your return" modal on the Returns, Refunds & Repairs page
-const TRACK_HREF = "/returns-refunds-repairs?track=1";
+// One order-tracking entry for the whole site (ZMUK-DEL-TRK-001). Returns have their own page and portal.
+const TRACK_HREF = "/track-order";
 
 const card =
   "rounded-[22px] border border-[#fde6ee] bg-white shadow-[0_14px_30px_-26px_rgba(20,26,69,0.4)]";

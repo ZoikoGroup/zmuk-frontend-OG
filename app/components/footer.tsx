@@ -377,7 +377,7 @@ export default function Footer() {
                 </Link>
               </li>
               <li>
-                <Link href={getAuthLink("/dashboard/orders")} className="group flex items-center justify-between text-white/70 hover:text-white text-sm transition-colors">
+                <Link href="/track-order" className="group flex items-center justify-between text-white/70 hover:text-white text-sm transition-colors">
                   <span>Order tracking</span>
                   <ChevronRight className="w-4 h-4 text-white/40 group-hover:text-white transition-colors" />
                 </Link>
