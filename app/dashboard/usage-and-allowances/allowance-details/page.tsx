@@ -26,8 +26,8 @@ import {
 
 import DashboardSidebar from "../../components/DashboardSidebar";
 import DashboardTopNav from "../../components/DashboardTopNav";
-import beQuick from "../../../utils/dasdbeQuickApi";
-import { getFallbackUserLine, formatUkPhone, getStoredBoosters } from "../../../utils/dashboardSync";
+import { formatUkPhone, getStoredBoosters } from "../../../utils/dashboardSync";
+import { getLines } from "../../add-new-number/addLineApi";
 import {
   fetchAllowanceDetails,
   AllowanceDetailsResponse,
@@ -55,7 +55,7 @@ function AllowanceDetailsContent() {
   const [userName, setUserName] = useState("Account Member");
   const [userRole, setUserRole] = useState("Account holder");
 
-  // Dynamic Lines from Session / BeQuick / Orders
+  // Dynamic Lines from Session / Orders
   const [lines, setLines] = useState<ActiveLine[]>([]);
   const [selectedLineId, setSelectedLineId] = useState<string>("");
   const [lineDropdownOpen, setLineDropdownOpen] = useState(false);
@@ -123,28 +123,30 @@ function AllowanceDetailsContent() {
 
         const loaded: ActiveLine[] = [];
 
-        // 1. Check BeQuick lines
-        const subId = userData?.subscriber_id;
-        if (subId) {
+        // 1. Real lines from our backend (GET /api/v1/lines/)
+        if (token) {
           try {
-            const bqLines = await beQuick.getUserLines(subId);
-            if (Array.isArray(bqLines) && bqLines.length > 0) {
-              bqLines.forEach((l: any) => {
-                loaded.push({
-                  id: String(l.id || l.line_id),
-                  number: formatUkPhone(l.mdn || l.phone_number),
-                  planName: l.plan_name || l.device_name || "Zoiko SIM Plan",
-                  status: l.status || "Active",
-                  renews: "15 Nov 2026",
-                });
+            const ld = await getLines();
+            (ld?.lines || []).forEach((l) => {
+              loaded.push({
+                id: l.id,
+                number: l.msisdn ? formatUkPhone(l.msisdn) : "Number on its way",
+                planName: l.plan?.name || "Zoiko SIM Plan",
+                status:
+                  l.status === "pending_activation"
+                    ? "Setting up"
+                    : l.status === "active"
+                      ? "Active"
+                      : l.status === "suspended"
+                        ? "Suspended"
+                        : "Closed",
+                renews: l.term ? `${l.term} plan` : "—",
               });
-            }
-          } catch (e) {
-            console.warn("BeQuick lines query deferred", e);
-          }
+            });
+          } catch {}
         }
 
-        // 2. Check Django SIM orders if still empty
+        // 2. Check Django SIM orders (only when the backend returned no lines)
         if (loaded.length === 0 && userData?.email) {
           try {
             const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
@@ -166,7 +168,7 @@ function AllowanceDetailsContent() {
                     number: formatUkPhone(ord.msisdn || ord.phone_number),
                     planName: ord.plan_name || "Zoiko SIM Plan",
                     status: ord.status || "Active",
-                    renews: "15 Nov 2026",
+                    renews: "—",
                   });
                 }
               });
@@ -174,7 +176,10 @@ function AllowanceDetailsContent() {
           } catch {}
         }
 
-        // 3. Fallback to authenticated user phone number
+        // Only real lines are shown. No line is made up from the saved phone number or a sample number any more.
+
+        /* Old fallbacks (saved phone number, then a sample line 07888 849 201), kept for reference:
+        // 2. Fallback to authenticated user phone number
         if (loaded.length === 0) {
           const fb = getFallbackUserLine(userData);
           if (fb && fb.number) {
@@ -188,7 +193,7 @@ function AllowanceDetailsContent() {
           }
         }
 
-        // 4. Default active primary line for authenticated preview if account has no provisioned SIM yet
+        // 3. Default active primary line for authenticated preview if account has no provisioned SIM yet
         if (loaded.length === 0) {
           loaded.push({
             id: "line_primary",
@@ -198,6 +203,7 @@ function AllowanceDetailsContent() {
             renews: "15 Nov 2026",
           });
         }
+        */
 
         if (isMounted) {
           setLines(loaded);

@@ -4,7 +4,6 @@ import React, { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import DashboardSidebar from "../components/DashboardSidebar";
 import DashboardTopNav from "../components/DashboardTopNav";
-import beQuick from "../../utils/dasdbeQuickApi";
 import {
   Gift,
   Calendar,
@@ -297,56 +296,22 @@ export default function ReferAndEarnPage() {
         }
       }
 
-      let subscriberId: string | number | null = null;
-      let bqLines: any[] = [];
-      let bqDetails: any = null;
-
-      if (email) {
-        const subLookup = await beQuick.getSubscriberByEmail(email);
-        subscriberId =
-          subLookup && subLookup.subscriber_id ? subLookup.subscriber_id : null;
-
-        if (subscriberId) {
-          const [detailsRes, linesRes] = await Promise.all([
-            beQuick.getSubscriberDetails(subscriberId),
-            beQuick.getUserLines(subscriberId),
-          ]);
-          bqDetails = detailsRes;
-          bqLines = Array.isArray(linesRes)
-            ? linesRes
-            : linesRes?.lines || detailsRes?.subscribers?.[0]?.lines || [];
-        }
-      }
-
-      const subObj = bqDetails?.subscribers?.[0];
-      if (subObj) {
-        const fullName = [subObj.first_name, subObj.last_name]
-          .filter(Boolean)
-          .join(" ");
-        if (fullName) setUserName(fullName);
-      }
-
       const firstOrder = djangoOrders[0];
-      const suffix = subscriberId
-        ? String(subscriberId).slice(-4)
-        : firstOrder?.id
+      const suffix = firstOrder?.id
         ? String(firstOrder.id).slice(-4)
         : "";
       setAccountSuffix(suffix);
 
-      const totalLinesCount =
-        bqLines.length > 0 ? bqLines.length : djangoOrders.length;
+      const totalLinesCount = djangoOrders.length;
       setNumbersCount(totalLinesCount);
 
-      if (bqLines[0]?.plan_name) {
-        setPrimaryPlanName(bqLines[0].plan_name);
-      } else if (firstOrder?.plan_title || firstOrder?.plan?.title) {
+      if (firstOrder?.plan_title || firstOrder?.plan?.title) {
         setPrimaryPlanName(firstOrder.plan_title || firstOrder.plan.title);
       }
 
       // Generate deterministic unique referral code for this subscriber/email (never containing name/number)
       const generatedCode = generateDeterministicReferralCode(
-        subscriberId ? `sub-${subscriberId}-${email}` : email || "zoiko-user"
+        email || "zoiko-user"
       );
       setReferralCode(generatedCode);
 

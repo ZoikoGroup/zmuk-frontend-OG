@@ -54,9 +54,6 @@ import {
 } from "../components/DashboardModals";
 import { IncidentBanners, LostStolenModal } from "../components/LostStolen";
 
-// Real BeQuick API Helper
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-import beQuick from "../../utils/dasdbeQuickApi";
 import {
   getFallbackUserLine,
   getBoosterSummary,
@@ -87,95 +84,6 @@ export interface SimLineRecord {
   isPrimary: boolean;
   deviceModel: string | null;
   historyEvents: SimHistoryEvent[];
-}
-
-// ── Dynamic Formatters ──
-function formatUkNumber(mdn?: string | number): string {
-  if (!mdn) return "Pending number";
-  let s = String(mdn).replace(/\D/g, "");
-  if (s.startsWith("44")) s = "0" + s.slice(2);
-  if (s.length === 10 && !s.startsWith("0")) s = "0" + s;
-  if (s.length === 11 && s.startsWith("0")) {
-    return `${s.slice(0, 5)} ${s.slice(5)}`;
-  }
-  return String(mdn);
-}
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function isEsimLine(line: any): boolean {
-  return (
-    line.is_esim === true ||
-    line.is_esim === "true" ||
-    line.is_esim === 1 ||
-    line.is_esim === "1" ||
-    (typeof line.sim_type === "string" && line.sim_type.toLowerCase() === "esim")
-  );
-}
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function isPrimaryLine(line: any): boolean {
-  return (
-    line.primary === true ||
-    line.primary === "true" ||
-    line.primary === 1 ||
-    line.primary === "1"
-  );
-}
-
-function niceStatus(status?: string): string {
-  switch ((status || "").toLowerCase()) {
-    case "active":
-      return "Active";
-    case "inactive":
-    case "paused":
-    case "suspended":
-      return "Paused";
-    case "cancelled":
-    case "terminated":
-      return "Inactive";
-    case "draft":
-    case "pending":
-      return "Pending";
-    default:
-      return status ? status.charAt(0).toUpperCase() + status.slice(1) : "Active";
-  }
-}
-
-function maskIccid(raw?: string | number): string {
-  if (!raw) return "•••• •••• •••• —";
-  const digits = String(raw).replace(/\D/g, "");
-  if (digits.length >= 4) {
-    return `•••• •••• •••• ${digits.slice(-4)}`;
-  }
-  return `•••• •••• •••• ${digits}`;
-}
-
-function maskEid(raw?: string | number, fallbackId?: string): string {
-  if (raw) {
-    const digits = String(raw).replace(/\D/g, "");
-    if (digits.length >= 4) return `•••• ${digits.slice(-4)}`;
-  }
-  if (fallbackId) {
-    const digits = String(fallbackId).replace(/\D/g, "");
-    if (digits.length >= 4) return `•••• ${digits.slice(-4)}`;
-  }
-  return "•••• —";
-}
-
-function formatUkDateTime(dateInput?: string | Date, offsetMinutes = 0): string {
-  const base = dateInput ? new Date(dateInput) : new Date();
-  const valid = !isNaN(base.getTime()) ? base : new Date();
-  const adjusted = new Date(valid.getTime() + offsetMinutes * 60 * 1000);
-  const datePart = adjusted.toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
-  const timePart = adjusted.toLocaleTimeString("en-GB", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-  return `${datePart}, ${timePart}`;
 }
 
 export default function SimAndEsimPage() {
@@ -315,7 +223,7 @@ export default function SimAndEsimPage() {
     setTimeout(() => setCopiedField(null), 2000);
   };
 
-  // ── Fetch 100% Dynamic SIM & Line Data from Django & BeQuick APIs ──
+  // ── Fetch 100% Dynamic SIM & Line Data from the Django API ──
   const loadSimData = useCallback(async () => {
     setIsLoading(true);
     try {
@@ -355,9 +263,8 @@ export default function SimAndEsimPage() {
 
       const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
       let foundSubscriberId: string | number | null = userData?.subscriber_id || null;
-      let latestOrderRef = "";
 
-      // 1. Query Django bqorders for subscriber_id & order reference
+      // 1. Query Django bqorders for subscriber_id
       if (token && email) {
         try {
           const res = await fetch(`${API_BASE}/api/v1/bqorders/by-user/`, {
@@ -372,14 +279,11 @@ export default function SimAndEsimPage() {
             const data = await res.json();
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const userGroups = (data.groups?.[email] || {}) as Record<string, any[]>;
-            for (const [orderKey, entries] of Object.entries(userGroups)) {
+            for (const [, entries] of Object.entries(userGroups)) {
               const entry = entries?.[0];
               if (!entry) continue;
               if (!foundSubscriberId && entry.subscriber_id) {
                 foundSubscriberId = entry.subscriber_id;
-              }
-              if (!latestOrderRef && (entry.order_id || orderKey)) {
-                latestOrderRef = `ZM-ORD-${entry.order_id || orderKey}`;
               }
             }
           }
@@ -388,188 +292,13 @@ export default function SimAndEsimPage() {
         }
       }
 
-      // 2. Query BeQuick subscriber by email if not found in Django
-      if (!foundSubscriberId && email) {
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const subRes = (await beQuick.getSubscriberByEmail(email)) as any;
-          if (subRes && subRes.subscriber_id) {
-            foundSubscriberId = subRes.subscriber_id;
-          }
-        } catch (e) {
-          console.warn("Could not query BeQuick subscriber:", e);
-        }
-      }
-
-      // 3. Fetch subscriber details & live lines
       if (foundSubscriberId) {
         setSubscriberId(foundSubscriberId);
-
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const subDetails = (await beQuick.getSubscriberDetails(foundSubscriberId)) as any;
-          const subObj =
-            subDetails?.subscriber || subDetails?.subscribers?.[0] || subDetails;
-          if (subObj) {
-            const bqName = [subObj.first_name, subObj.last_name]
-              .filter(Boolean)
-              .join(" ")
-              .trim();
-            if (bqName) setUserName(bqName);
-          }
-        } catch {}
-
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const bqLines = ((await beQuick.getUserLines(foundSubscriberId)) || []) as any[];
-          if (bqLines && bqLines.length > 0) {
-            const loadedLines: SimLineRecord[] = await Promise.all(
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              bqLines.map(async (line: any, idx: number) => {
-                const lineId = String(line.id);
-                let planName = line.device_name || line.plan_name || "Zoiko Mobile Plan";
-                let renewDate = "Monthly";
-                const simType: "eSIM" | "Physical SIM" = isEsimLine(line)
-                  ? "eSIM"
-                  : "Physical SIM";
-                const status = niceStatus(line.status);
-                const simStatusLabel =
-                  status === "Active"
-                    ? "SIM active"
-                    : status === "Paused"
-                    ? "SIM paused"
-                    : `SIM ${status.toLowerCase()}`;
-
-                let rawIccid = line.iccid || line.sim_iccid || "";
-                let rawEid = line.eid || line.esim_eid || "";
-                let rawActivatedAt = line.activated_at || line.created_at || "";
-                const rawCreatedAt = line.created_at || line.activated_at || "";
-
-                try {
-                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                  const details = (await beQuick.getPlanDetails(line.id, true)) as any;
-                  const currentPlan = details?.current_plans?.[0];
-                  if (currentPlan?.name) {
-                    planName = currentPlan.name;
-                  }
-                  if (details?.service_period?.end_at) {
-                    renewDate = new Date(
-                      details.service_period.end_at
-                    ).toLocaleDateString("en-GB", {
-                      day: "numeric",
-                      month: "short",
-                    });
-                  }
-                  if (!rawActivatedAt && details?.service_period?.start_at) {
-                    rawActivatedAt = details.service_period.start_at;
-                  }
-                  if (!rawIccid && (details?.iccid || details?.line?.iccid)) {
-                    rawIccid = details?.iccid || details?.line?.iccid;
-                  }
-                  if (!rawEid && (details?.eid || details?.line?.eid)) {
-                    rawEid = details?.eid || details?.line?.eid;
-                  }
-                } catch (e) {
-                  console.warn("Could not fetch plan details for SIM page:", line.id, e);
-                }
-
-                const actDateObj = rawActivatedAt ? new Date(rawActivatedAt) : now;
-                const ordDateObj = rawCreatedAt
-                  ? new Date(rawCreatedAt)
-                  : new Date(actDateObj.getTime() - 3 * 24 * 60 * 60 * 1000);
-
-                const activatedAtLabel = `${formatUkDateTime(actDateObj)} BST`;
-                const orderCode = latestOrderRef || `ZM-ORD-${lineId}`;
-
-                const historyEvents: SimHistoryEvent[] = [
-                  {
-                    id: "act-confirmed",
-                    title: "Activation confirmed",
-                    subtitle: `${formatUkDateTime(actDateObj, 0)} · Network partner`,
-                  },
-                  {
-                    id: "act-offered",
-                    title: "Activation offered",
-                    subtitle: `${formatUkDateTime(actDateObj, -5)} · Zoiko`,
-                  },
-                  {
-                    id: "profile-setup",
-                    title:
-                      simType === "eSIM" ? "eSIM profile set up" : "SIM card provisioned",
-                    subtitle: `${formatUkDateTime(actDateObj, -9)} · Network partner`,
-                  },
-                  {
-                    id: "port-or-assign",
-                    title: "Number assigned on Zoiko",
-                    subtitle: `${formatUkDateTime(
-                      new Date(actDateObj.getTime() - 2 * 24 * 60 * 60 * 1000),
-                      0
-                    )} · Network partner · ZM-LINE-${lineId}`,
-                  },
-                  {
-                    id: "id-verified",
-                    title: "Identity verified",
-                    subtitle: `${formatUkDateTime(ordDateObj, 8)} · Zoiko`,
-                  },
-                  {
-                    id: "order-created",
-                    title: "Order created",
-                    subtitle: `${formatUkDateTime(ordDateObj, 0)} · Zoiko · ${orderCode}`,
-                  },
-                ];
-
-                const detectedDevice =
-                  line.manufacturer && line.model
-                    ? `${line.manufacturer} ${line.model}`
-                    : null;
-
-                return {
-                  id: lineId,
-                  number: formatUkNumber(line.mdn),
-                  planName,
-                  simType,
-                  status,
-                  simStatusLabel,
-                  renewDate,
-                  iccidMasked: maskIccid(rawIccid || line.mdn || lineId),
-                  eidMasked:
-                    simType === "eSIM"
-                      ? maskEid(rawEid, lineId)
-                      : "Not applicable (Physical SIM)",
-                  networkLabel: "—", // was "5G eligible on your plan" (written by the page, not from the backend)
-                  activatedAtLabel,
-                  isPrimary: isPrimaryLine(line) || idx === 0,
-                  deviceModel: detectedDevice,
-                  historyEvents,
-                };
-              })
-            );
-
-            setLines(loadedLines);
-            setUnreadNotifications(1);
-
-            let initialId = "";
-            if (typeof window !== "undefined") {
-              const params = new URLSearchParams(window.location.search);
-              const qLineId = params.get("lineId");
-              if (qLineId && loadedLines.some((l) => l.id === qLineId)) {
-                initialId = qLineId;
-              }
-            }
-            if (!initialId) {
-              const primary = loadedLines.find((l) => l.isPrimary) || loadedLines[0];
-              if (primary) initialId = primary.id;
-            }
-            setSelectedLineId(initialId);
-          }
-        } catch (e) {
-          console.warn("Error fetching user lines for SIM page:", e);
-        }
       }
 
       // There is no made-up fallback line any more: with no real lines the page shows "No active SIM".
       /* Old fallback (invented an active eSIM with a fake ICCID and activation date from the saved phone number), kept for reference:
-      // If no BeQuick telecom lines were returned, check fallback
+      // If no telecom lines were returned, check fallback
       setLines((current) => {
         if (current.length === 0) {
           const fallback = getFallbackUserLine(userData);

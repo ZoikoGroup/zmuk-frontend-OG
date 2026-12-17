@@ -9,8 +9,6 @@ import {
   Shield, LogOut, Plus, ChevronDown, Pencil, Smartphone,
 } from "lucide-react";
 // npm i lucide-react  (if not already installed)
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-import beQuick from "../utils/dasdbeQuickApi";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL;
 const PINK = "#C12172";
@@ -31,13 +29,8 @@ interface Order {
   id?: string | number; order_id?: string | number; date?: string; created_at?: string;
   description?: string; amount?: string | number; total?: string | number;
 }
-interface BqLine {
-  id: string | number; manufacturer?: string; model?: string; device_name?: string;
-  imei?: string; mdn?: string; status?: string; primary?: boolean | string | number;
-  is_esim?: boolean | string | number; sim_type?: string;
-}
 interface RawOrderEntry {
-  order_db_id?: number; bequick_order_id?: string | number; subscriber_id?: string | number;
+  order_db_id?: number; subscriber_id?: string | number;
   total?: string | number; created_at?: string;
   cart?: { name?: string; plan_name?: string; title?: string; product_name?: string }[];
 }
@@ -52,29 +45,6 @@ function formatDateAndRemaining(endAt?: string): { formatted: string; remainingD
   const remainingDays = diffTime > 0 ? Math.ceil(diffTime / (1000 * 60 * 60 * 24)) : 0;
   const formatted = endDate.toLocaleDateString("en-US", { year: "numeric", month: "short", day: "numeric" });
   return { formatted, remainingDays };
-}
-function isEsim(line: BqLine): boolean {
-  return line.is_esim === true || line.is_esim === "true" || line.is_esim === 1 || line.is_esim === "1" ||
-    (typeof line.sim_type === "string" && line.sim_type.toLowerCase() === "esim");
-}
-function isPrimary(line: BqLine): boolean {
-  return line.primary === true || line.primary === "true" || line.primary === 1 || line.primary === "1";
-}
-function deviceLabel(line: BqLine): string {
-  if (line.manufacturer && line.model) return `${line.manufacturer} ${line.model}`;
-  if (line.device_name) return line.device_name;
-  if (line.imei) return `Device (${String(line.imei).slice(-4)})`;
-  if (line.mdn) return `Device ${String(line.mdn).slice(-4)}`;
-  return `Device #${line.id}`;
-}
-function niceStatus(status?: string): string {
-  switch ((status || "").toLowerCase()) {
-    case "active": return "Active";
-    case "inactive": case "paused": case "suspended": return "Paused";
-    case "cancelled": case "terminated": return "Inactive";
-    case "draft": case "pending": return "Pending";
-    default: return "Unknown";
-  }
 }
 function describeCart(cart?: RawOrderEntry["cart"]): string {
   if (!cart || cart.length === 0) return "Plan Purchase";
@@ -124,10 +94,10 @@ export default function MyAccountPage() {
   const [accountEmail, setAccountEmail] = useState("");
 
   const [subscriberId, setSubscriberId] = useState<string | number | null>(null);
-  const [primaryLineId, setPrimaryLineId] = useState<string | number | null>(null);
-  const [devices, setDevices] = useState<Device[]>([]);
-  const [planDetails, setPlanDetails] = useState<PlanDetails | null>(null);
-  const [currentBill, setCurrentBill] = useState<{ total?: number; closed_at?: string } | null>(null);
+  const [primaryLineId] = useState<string | number | null>(null);
+  const [devices] = useState<Device[]>([]);
+  const [planDetails] = useState<PlanDetails | null>(null);
+  const [currentBill] = useState<{ total?: number; closed_at?: string } | null>(null);
   const [orders, setOrders] = useState<Order[]>([]);
 
   // UI-only state for the layout
@@ -163,7 +133,7 @@ export default function MyAccountPage() {
             if (!foundSubscriberId && entry.subscriber_id) foundSubscriberId = entry.subscriber_id;
             flatOrders.push({
               id: entry.order_db_id ?? orderId,
-              order_id: entry.bequick_order_id ?? orderId,
+              order_id: orderId,
               created_at: entry.created_at, date: entry.created_at,
               amount: entry.total ?? 0, description: describeCart(entry.cart),
             });
@@ -172,27 +142,6 @@ export default function MyAccountPage() {
           setSubscriberId(foundSubscriberId);
         } catch { /* no orders */ }
 
-        if (foundSubscriberId) {
-          try {
-            const lines = (await beQuick.getUserLines(foundSubscriberId)) as BqLine[];
-            const mapped: Device[] = (lines || []).map((line) => ({
-              id: line.id,
-              label: deviceLabel(line),
-              note: `${isEsim(line) ? "eSIM" : "pSIM"} • ${isPrimary(line) ? "Primary Line" : "Secondary Line"}`,
-              status: niceStatus(line.status),
-              mdn: line.mdn, imei: line.imei, esim: isEsim(line), primary: isPrimary(line),
-            }));
-            setDevices(mapped);
-            const primary = (lines || []).find(isPrimary) || (lines || [])[0];
-            const pLineId = primary?.id ?? null;
-            setPrimaryLineId(pLineId);
-            setActiveLineId(pLineId);
-            if (pLineId) {
-              try { setPlanDetails((await beQuick.getPlanDetails(pLineId, true)) as PlanDetails); } catch { /* N/A */ }
-            }
-          } catch { /* no lines */ }
-          try { setCurrentBill((await beQuick.getCurrentBill(foundSubscriberId)) as { total?: number; closed_at?: string } | null); } catch { /* ignore */ }
-        }
       } catch (err) {
         setError(err instanceof Error ? err.message : "Failed to load dashboard.");
       } finally {

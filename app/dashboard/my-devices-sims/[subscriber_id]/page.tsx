@@ -1,10 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useParams } from "next/navigation";
+import { useState } from "react";
 import { FaSimCard, FaMobileAlt, FaDatabase } from "react-icons/fa";
 import Link from "next/link";
-import beQuick from "../../../utils/dasdbeQuickApi";
 
 // ---------- Types ----------
 interface Device {
@@ -17,80 +15,10 @@ interface Device {
   dataTotal: string;
 }
 
-interface SubscriberInfo {
-  id?: string | number;
-  primary_line_id?: string | number;
-  mdn?: string;
-}
-
-interface PlanDetails {
-  line?: {
-    status?: string;
-    is_esim?: boolean;
-    mdn?: string;
-  };
-  service_buckets?: {
-    plan?: { name?: string };
-    services?: { used_units?: number; total_units?: number }[];
-  }[];
-}
-
 // ---------- Component ----------
 export default function DevicesPage() {
-  const { subscriber_id } = useParams() as { subscriber_id: string };
-
-  const [loading, setLoading] = useState(true);
-  const [subscriber, setSubscriber] = useState<SubscriberInfo | null>(null);
-  const [planDetails, setPlanDetails] = useState<PlanDetails | null>(null);
-  const [devices, setDevices] = useState<Device[]>([]);
-
-  useEffect(() => {
-    if (!subscriber_id) return;
-
-    const fetchDevices = async () => {
-      setLoading(true);
-      try {
-        const subDetails = await beQuick.getSubscriberDetails(subscriber_id) as { subscribers: SubscriberInfo[] };
-        const subscriberInfo: SubscriberInfo | undefined = subDetails?.subscribers?.[0];
-        setSubscriber(subscriberInfo ?? null);
-
-        if (subscriberInfo?.primary_line_id) {
-          const pDetails = await beQuick.getPlanDetails(subscriberInfo.primary_line_id, true) as PlanDetails;
-          setPlanDetails(pDetails);
-
-          const deviceList: Device[] = pDetails?.service_buckets?.length
-            ? pDetails.service_buckets.map((bucket, idx) => ({
-                label: `Device ${subscriberInfo?.mdn?.slice(-4) || idx + 1}`,
-                note: bucket?.plan?.name || "pSIM • Primary Line",
-                status: pDetails?.line?.status === "active" ? "Active" : "Pending",
-                simType: pDetails?.line?.is_esim ? "eSIM" : "pSIM",
-                phoneNumber: pDetails?.line?.mdn || "N/A",
-                dataUsed: `${(Number(bucket?.services?.[0]?.used_units || 0) / 1024).toFixed(2)} GB`,
-                dataTotal: `${(Number(bucket?.services?.[0]?.total_units || 0) / 1024).toFixed(2)} GB`,
-              }))
-            : [
-                {
-                  label: "No Device Found",
-                  note: "N/A",
-                  status: "Pending",
-                  simType: "N/A",
-                  phoneNumber: "N/A",
-                  dataUsed: "0 GB",
-                  dataTotal: "0 GB",
-                },
-              ];
-
-          setDevices(deviceList);
-        }
-      } catch (err) {
-        console.error("Error loading devices:", err);
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchDevices();
-  }, [subscriber_id]);
+  const [devices] = useState<Device[]>([]);
+  const loading = false;
 
   const handlePauseDevice = (device: Device): void => {
     alert(`Pausing ${device.label}...`);

@@ -7,7 +7,6 @@ import { validateUkMobile } from "../../utils/validators";
 import { getLines } from "../add-new-number/addLineApi";
 import DashboardSidebar from "../components/DashboardSidebar";
 import DashboardTopNav from "../components/DashboardTopNav";
-import beQuick from "../../utils/dasdbeQuickApi";
 import { recordBoosterPurchase } from "../../utils/dashboardSync";
 import {
   Smartphone,
@@ -439,36 +438,6 @@ export default function AddonsAndBoostersPage() {
         }
       }
 
-      let subscriberId: string | number | null = null;
-      let bqLines: any[] = [];
-      let bqDetails: any = null;
-
-      if (email) {
-        const subLookup = await beQuick.getSubscriberByEmail(email);
-        subscriberId = subLookup && subLookup.subscriber_id ? subLookup.subscriber_id : null;
-
-        if (subscriberId) {
-          const [detailsRes, linesRes] = await Promise.all([
-            beQuick.getSubscriberDetails(subscriberId),
-            beQuick.getUserLines(subscriberId),
-          ]);
-          bqDetails = detailsRes;
-          bqLines =
-            linesRes?.lines ||
-            detailsRes?.subscribers?.[0]?.lines ||
-            [];
-        }
-      }
-
-      const subObj = bqDetails?.subscribers?.[0];
-      if (subObj) {
-        const fullName = [subObj.first_name, subObj.last_name]
-          .filter(Boolean)
-          .join(" ");
-        if (fullName) setUserName(fullName);
-        if (subObj.contact_number) setUserPhone(subObj.contact_number);
-      }
-
       const firstOrder = djangoOrders[0];
       if (firstOrder?.billing_address) {
         const b = firstOrder.billing_address;
@@ -478,101 +447,11 @@ export default function AddonsAndBoostersPage() {
         if (addr) setUserAddress(addr);
       }
 
-      const accountSuffix = subscriberId
-        ? String(subscriberId).slice(-4)
-        : firstOrder?.id
+      const accountSuffix = firstOrder?.id
         ? String(firstOrder.id).slice(-4)
         : "";
 
       const assembledLines: AddonLineRecord[] = [];
-
-      if (bqLines.length > 0) {
-        for (let idx = 0; idx < bqLines.length; idx++) {
-          const l = bqLines[idx];
-          const lineId = String(l.id || `line-${idx + 1}`);
-          const rawMsisdn = l.mdn || l.msisdn || l.phone_number || "";
-          const formattedMsisdn = rawMsisdn
-            ? formatUkPhone(rawMsisdn)
-            : `SIM #${idx + 1}`;
-
-          let planName = l.plan_name || "Zoiko SIM Plan";
-          let dataTotalGb = 30;
-          let dataUsedGb = 0;
-          let renewDate = "28 Apr";
-
-          try {
-            const [planRes, bucketsRes] = await Promise.all([
-              beQuick.getPlanDetails(lineId),
-              beQuick.getLineBuckets(lineId),
-            ]);
-            if (planRes?.plan?.name) {
-              planName = planRes.plan.name;
-            }
-            const buckets =
-              bucketsRes?.buckets ||
-              bucketsRes?.service_buckets ||
-              [];
-            const dataBucket = buckets.find(
-              (b: any) =>
-                String(b.bucket_type || b.type || "")
-                  .toLowerCase()
-                  .includes("data")
-            );
-            if (dataBucket) {
-              const totalKb = Number(
-                dataBucket.total || dataBucket.initial_quantity || 0
-              );
-              const remKb = Number(
-                dataBucket.remaining || dataBucket.balance || 0
-              );
-              if (totalKb > 0) {
-                dataTotalGb = Math.max(
-                  1,
-                  Math.round((totalKb / (1024 * 1024)) * 10) / 10
-                );
-                const remGb = Math.max(
-                  0,
-                  Math.round((remKb / (1024 * 1024)) * 10) / 10
-                );
-                dataUsedGb = Math.max(
-                  0,
-                  Math.round((dataTotalGb - remGb) * 10) / 10
-                );
-              }
-              if (dataBucket.end_at || dataBucket.expires_at) {
-                const d = new Date(dataBucket.end_at || dataBucket.expires_at);
-                if (!isNaN(d.getTime())) {
-                  renewDate = d.toLocaleDateString("en-GB", {
-                    day: "numeric",
-                    month: "short",
-                  });
-                }
-              }
-            }
-          } catch {
-            // fallback to order/catalog details if BeQuick bucket fails
-          }
-
-          const dataRemainingGb = Math.max(
-            0,
-            Math.round((dataTotalGb - dataUsedGb) * 10) / 10
-          );
-
-          assembledLines.push({
-            id: lineId,
-            number: formattedMsisdn,
-            label: l.label || l.nickname || (idx === 0 ? "Primary" : `Line ${idx + 1}`),
-            planName,
-            status: String(l.status || "active").toLowerCase() === "active" ? "Active" : "Active",
-            dataRemainingGb,
-            dataTotalGb,
-            callsLabel: "Unlimited",
-            textsLabel: "Unlimited",
-            renewDate,
-            accountSuffix,
-          });
-        }
-      }
 
       if (assembledLines.length === 0 && djangoOrders.length > 0) {
         djangoOrders.forEach((ord: any, idx: number) => {
@@ -721,7 +600,6 @@ export default function AddonsAndBoostersPage() {
     }
   };
 
-  // Old behaviour (saved the booster in the browser and showed a success message), kept for reference.
   const handleConfirmPurchase = () => {
     if (!pendingPurchase || !currentLine) return;
 

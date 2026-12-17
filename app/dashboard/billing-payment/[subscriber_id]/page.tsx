@@ -1,9 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useParams } from "next/navigation";
-import beQuick from "../../../utils/dasdbeQuickApi";
-import { getPlanDetails } from "../../../utils/dasdbeQuickApi";
+import { useState } from "react";
 
 // ---------- Types ----------
 interface Bill {
@@ -23,166 +20,19 @@ interface BillingData {
   billingAlerts: string[];
 }
 
-interface PlanDetails {
-  current_plans?: { id: string | number; name: string }[];
-}
-
-interface SubscriberInfo {
-  primary_line_id?: string | number;
-}
-
-// ---------- Constants ----------
-const TOKEN = "09ff2d85-a451-47e6-86bc-aba98e1e4629";
-
 // ---------- Component ----------
 export default function BillingPaymentPage() {
-  const { subscriber_id } = useParams() as { subscriber_id: string };
-
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [billingData, setBillingData] = useState<BillingData>({
+  const [billingData] = useState<BillingData>({
     bills: [],
-    currentBalance: "0.00",
+    currentBalance: "$0.00",
     daysLeft: 0,
-    recentSummary: "0.00",
-    billingAlerts: [],
+    recentSummary: "$0.00",
+    billingAlerts: ["No billing statements found"],
   });
-  const [planDetails, setPlanDetails] = useState<PlanDetails | null>(null);
-  const [primaryLineId, setPrimaryLineId] = useState<string | number | null>(null);
 
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
   const BILLS_PER_PAGE = 5;
-
-  // ---------- Fetch Billing ----------
-  useEffect(() => {
-    if (!subscriber_id) return;
-
-    async function fetchBillingData() {
-      try {
-        setLoading(true);
-        setError(null);
-
-        const API_URL = `https://zoiko-atom-api.bequickapps.com/billing_statements?by_subscriber_id=${subscriber_id}`;
-        const res = await fetch(API_URL, {
-          headers: { "X-AUTH-TOKEN": TOKEN },
-        });
-
-        if (!res.ok) throw new Error("Failed to fetch billing data");
-
-        const data = await res.json();
-        const statements: {
-          id: string | number;
-          start_at: string;
-          closed_at: string;
-          due_at: string;
-          total?: string | number;
-          net_received?: string | number;
-          status?: string;
-          past_due?: boolean;
-          paid?: boolean;
-          statement_attachment_url?: string;
-        }[] = data?.billing_statements || [];
-
-        if (statements.length === 0) {
-          setBillingData({
-            bills: [],
-            currentBalance: "$0.00",
-            daysLeft: 0,
-            recentSummary: "$0.00",
-            billingAlerts: ["No billing statements found"],
-          });
-          return;
-        }
-
-        const bills: Bill[] = statements
-          .map((b) => ({
-            id: b.id,
-            period: `${new Date(b.start_at).toLocaleDateString()} - ${new Date(b.closed_at).toLocaleDateString()}`,
-            amount: `$${b.total}`,
-            due: new Date(b.due_at).toLocaleDateString(),
-            status: b.status || "Unknown",
-            attachmentUrl: b.statement_attachment_url,
-          }))
-          .reverse();
-
-        const latest = statements[statements.length - 1];
-
-        const alerts: string[] = [];
-        if (latest?.past_due) alerts.push("Payment overdue");
-        if (!latest?.paid) alerts.push("Pending payment for the latest bill");
-        else alerts.push("Auto-renew is enabled");
-
-        const dueDate = latest?.due_at ? new Date(latest.due_at) : null;
-        const daysLeft = dueDate
-          ? Math.max(0, Math.ceil((dueDate.getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24)))
-          : 0;
-
-        setBillingData({
-          bills,
-          currentBalance: `$${latest?.total || "0.00"}`,
-          daysLeft,
-          recentSummary: `$${latest?.net_received || "0.00"}`,
-          billingAlerts: alerts,
-        });
-      } catch (err) {
-        console.error("Billing fetch error:", err);
-        setError("Unable to load billing data.");
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    fetchBillingData();
-  }, [subscriber_id]);
-
-  // ---------- Fetch Plan ----------
-  useEffect(() => {
-    if (!subscriber_id) return;
-
-    async function fetchPlan() {
-      try {
-        const subDetails = await beQuick.getSubscriberDetails(subscriber_id) as { subscribers: SubscriberInfo[] };
-        const subscriberInfo: SubscriberInfo | undefined = subDetails?.subscribers?.[0];
-        if (!subscriberInfo) return;
-
-        const lineId = subscriberInfo.primary_line_id;
-        setPrimaryLineId(lineId ?? null);
-
-        if (lineId) {
-          const data = await getPlanDetails(lineId, true) as PlanDetails;
-          setPlanDetails(data);
-        }
-      } catch (err) {
-        console.error("Failed to fetch plan details:", err);
-      }
-    }
-
-    fetchPlan();
-  }, [subscriber_id]);
-
-  // ---------- Download Bill ----------
-  const handleDownload = async (billId: string | number): Promise<void> => {
-    try {
-      const res = await fetch(
-        `https://zoiko-atom-api.bequickapps.com/billing_statements/${billId}/statement_attachment`,
-        { headers: { "X-AUTH-TOKEN": TOKEN } }
-      );
-      if (!res.ok) throw new Error("Failed to download statement");
-      const blob = await res.blob();
-      const url = window.URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `billing_statement_${billId}.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      window.URL.revokeObjectURL(url);
-    } catch (err) {
-      console.error(err);
-      alert("Failed to download statement.");
-    }
-  };
 
   // ---------- Pagination ----------
   const totalPages = Math.ceil(billingData.bills.length / BILLS_PER_PAGE);
@@ -195,9 +45,8 @@ export default function BillingPaymentPage() {
   };
 
   // ---------- Derived ----------
-  const currentPlan = planDetails?.current_plans?.[0];
-  const currentPlanName = currentPlan?.name || "N/A";
-  const currentPlanId = currentPlan?.id || "N/A";
+  const currentPlanName = "N/A";
+  const currentPlanId = "N/A";
 
   // ---------- Render ----------
   return (
@@ -205,23 +54,7 @@ export default function BillingPaymentPage() {
       <main className="grow dark:bg-gray-900 bg-gray-100 py-8 px-4">
         <div className="max-w-6xl mx-auto">
 
-          {/* Loading */}
-          {loading && (
-            <div className="flex justify-center py-10">
-              <div className="w-8 h-8 border-4 border-green-500 border-t-transparent rounded-full animate-spin" role="status">
-                <span className="sr-only">Loading...</span>
-              </div>
-            </div>
-          )}
-
-          {/* Error */}
-          {error && (
-            <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded text-center mb-4">
-              {error}
-            </div>
-          )}
-
-          {!loading && !error && (
+          {(
             <>
               {/* Summary Cards */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
@@ -295,16 +128,7 @@ export default function BillingPaymentPage() {
                               </span>
                             </td>
                             <td className="px-4 py-3">
-                              {bill.attachmentUrl ? (
-                                <button
-                                  className="px-3 py-1 border border-green-600 text-green-600 text-xs rounded-md hover:bg-green-50 transition-colors"
-                                  onClick={() => handleDownload(bill.id)}
-                                >
-                                  Download
-                                </button>
-                              ) : (
-                                <span className="text-gray-400 text-sm">N/A</span>
-                              )}
+                              <span className="text-gray-400 text-sm">N/A</span>
                             </td>
                           </tr>
                         ))
