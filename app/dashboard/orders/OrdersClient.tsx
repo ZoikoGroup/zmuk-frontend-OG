@@ -3,7 +3,6 @@
 import React, { useEffect, useState, useMemo } from "react";
 import DashboardSidebar from "../components/DashboardSidebar";
 import DashboardTopNav from "../components/DashboardTopNav";
-import beQuick from "../../utils/dasdbeQuickApi";
 import { getMySimOrders, formatUkDateTime } from "../../services/simOrderHistoryApi";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
@@ -123,22 +122,6 @@ export default function OrdersPage() {
                   });
                 }
               }
-            }
-          } catch {}
-        }
-
-        // 2. Also check BeQuick subscriber orders if available
-        if (email && combinedOrders.length === 0) {
-          try {
-            const subscriberResult = (await beQuick.getSubscriberByEmail(
-              email
-            )) as { subscriber_id?: number } | false;
-            if (subscriberResult && subscriberResult.subscriber_id) {
-              const ord = (await beQuick.getOrders(
-                subscriberResult.subscriber_id
-              )) as { orders?: Order[]; data?: Order[] };
-              const list = ord?.orders || ord?.data || [];
-              combinedOrders.push(...list);
             }
           } catch {}
         }

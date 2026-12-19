@@ -39,9 +39,6 @@ import {
 import DashboardSidebar from "../components/DashboardSidebar";
 import DashboardTopNav from "../components/DashboardTopNav";
 import { getLines } from "../add-new-number/addLineApi";
-// Real BeQuick API Helper
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-import beQuick from "../../utils/dasdbeQuickApi";
 import {
   validateUkMobile,
   validateEmail,
@@ -528,7 +525,7 @@ export default function EditProfilePage() {
         setActiveSessionsCount(1);
       }
 
-      // 2. Query BeQuick / Django orders for real numbers, plans, and next collection
+      // 2. Query Django orders for real numbers, plans, and next collection
       const fetchedNumbers: NumberItem[] = [];
       let calculatedNext = 0;
 
@@ -645,56 +642,6 @@ export default function EditProfilePage() {
         } catch (err) {
           console.warn("Could not query sims orders:", err);
         }
-
-        // Query BeQuick lines if subscriber ID exists
-        try {
-          let subId = user?.subscriber_id;
-          if (!subId && beQuick?.getSubscriberByEmail) {
-            const subRes = (await beQuick.getSubscriberByEmail(userEmail)) as any;
-            if (subRes && subRes.subscriber_id) subId = subRes.subscriber_id;
-          }
-          if (!haveRealLines && subId && beQuick?.getUserLines) {
-            const bqLines = await beQuick.getUserLines(subId);
-            if (Array.isArray(bqLines)) {
-              for (const line of bqLines) {
-                const mdn = line.mdn || line.phone_number;
-                if (!mdn) continue;
-                const exists = fetchedNumbers.some((n) => n.msisdn === formatUkNumber(mdn));
-                if (!exists) {
-                  fetchedNumbers.push({
-                    id: String(line.id || mdn),
-                    msisdn: formatUkNumber(mdn),
-                    plan: line.plan_name || line.device_name || "Zoiko 5G Plan",
-                    simType: line.sim_type?.toLowerCase().includes("esim") ? "eSIM" : "SIM card",
-                    label: fetchedNumbers.length === 0 ? `${pref}'s number` : `Line ${fetchedNumbers.length + 1}`,
-                    status: "Active",
-                  });
-                }
-              }
-            }
-          }
-
-          // Query live payment methods from BeQuick
-          if (subId && beQuick?.getPaymentMethods) {
-            try {
-              const pmRes = (await beQuick.getPaymentMethods(subId)) as any;
-              const pms = pmRes?.payment_methods || pmRes?.data || [];
-              if (Array.isArray(pms) && pms.length > 0) {
-                const cardPm =
-                  pms.find((m: any) => m.last_four || m.card_number || m.brand) || pms[0];
-                const last4 = String(
-                  cardPm.last_four ||
-                    cardPm.card_last4 ||
-                    (cardPm.card_number ? String(cardPm.card_number).slice(-4) : "")
-                );
-                const brand = cardPm.brand || cardPm.card_type || "Card";
-                if (last4) {
-                  setPaymentMethodSummary(`${brand} ••${last4}`);
-                }
-              }
-            } catch {}
-          }
-        } catch {}
 
         if (fetchedNumbers.length > 0) {
           setNumbersList(fetchedNumbers);

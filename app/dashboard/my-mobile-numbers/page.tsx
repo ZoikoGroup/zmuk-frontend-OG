@@ -40,9 +40,6 @@ import {
   AddNumberData,
 } from "../components/DashboardModals";
 
-// Real BeQuick API Helper
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-import beQuick from "../../utils/dasdbeQuickApi";
 import {
   getLines,
   submitClaim,
@@ -113,50 +110,6 @@ function formatUkNumber(mdn?: string | number): string {
   return String(mdn);
 }
 
-function kbToGb(kb: number): number {
-  return Number((kb / 1024 / 1024).toFixed(1));
-}
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function isEsim(line: any): boolean {
-  return (
-    line.is_esim === true ||
-    line.is_esim === "true" ||
-    line.is_esim === 1 ||
-    line.is_esim === "1" ||
-    (typeof line.sim_type === "string" && line.sim_type.toLowerCase() === "esim")
-  );
-}
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function isPrimary(line: any): boolean {
-  return (
-    line.primary === true ||
-    line.primary === "true" ||
-    line.primary === 1 ||
-    line.primary === "1"
-  );
-}
-
-function niceStatus(status?: string): string {
-  switch ((status || "").toLowerCase()) {
-    case "active":
-      return "Active";
-    case "inactive":
-    case "paused":
-    case "suspended":
-      return "Paused";
-    case "cancelled":
-    case "terminated":
-      return "Inactive";
-    case "draft":
-    case "pending":
-      return "Pending";
-    default:
-      return status ? status.charAt(0).toUpperCase() + status.slice(1) : "Inactive";
-  }
-}
-
 export default function MyMobileNumbersPage() {
   const router = useRouter();
   const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
@@ -191,7 +144,7 @@ export default function MyMobileNumbersPage() {
   // ── Dynamic Account Billing ──
   const [nextCollectionAmount, setNextCollectionAmount] = useState<number>(0);
   const [nextCollectionDate, setNextCollectionDate] = useState<string>("—");
-  const [paymentMethodLabel, setPaymentMethodLabel] = useState<string>("Direct Debit");
+  const [paymentMethodLabel] = useState<string>("Direct Debit");
   const [lastPaymentAmount, setLastPaymentAmount] = useState<number>(0);
   const [lastPaymentDate, setLastPaymentDate] = useState<string>("—");
   const [lastPaymentStatus, setLastPaymentStatus] = useState<string>("—");
@@ -248,7 +201,7 @@ export default function MyMobileNumbersPage() {
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  // ── Load 100% Dynamic Data from Django & BeQuick APIs ──
+  // ── Load 100% Dynamic Data from the Django API ──
   const loadDynamicNumbers = useCallback(async () => {
     setIsLoading(true);
     try {
@@ -550,298 +503,11 @@ export default function MyMobileNumbersPage() {
         }
       }
 
-      // 2. Query BeQuick subscriber by email if not found in Django
-      if (!foundSubscriberId && email) {
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const subRes = (await beQuick.getSubscriberByEmail(email)) as any;
-          if (subRes && subRes.subscriber_id) {
-            foundSubscriberId = subRes.subscriber_id;
-          }
-        } catch (e) {
-          console.warn("Could not query BeQuick subscriber:", e);
-        }
-      }
-
-      // 3. If subscriber found, fetch subscriber details, live lines, plan details, bills & payment methods
       if (foundSubscriberId) {
         setSubscriberId(foundSubscriberId);
-
-        // Enrich user name from BeQuick subscriber record if available
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const subDetails = (await beQuick.getSubscriberDetails(foundSubscriberId)) as any;
-          const subObj = subDetails?.subscriber || subDetails?.subscribers?.[0] || subDetails;
-          if (subObj) {
-            const bqName = [subObj.first_name, subObj.last_name]
-              .filter(Boolean)
-              .join(" ")
-              .trim();
-            if (bqName) setUserName(bqName);
-          }
-        } catch {}
-
-        // Fetch User Lines
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const bqLines = ((await beQuick.getUserLines(foundSubscriberId)) || []) as any[];
-          if (bqLines && bqLines.length > 0) {
-            const newUsageMap: Record<string, LineUsageMetrics> = {};
-
-            const loadedLines: MobileNumberLine[] = await Promise.all(
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              bqLines.map(async (line: any, idx: number) => {
-                const lineId = String(line.id);
-                let planName = line.device_name || line.plan_name || "Zoiko Mobile Plan";
-                let renewDate = "Monthly";
-                const simType = isEsim(line) ? "eSIM" : "Physical SIM";
-                const status = niceStatus(line.status);
-                let activationDate =
-                  line.activated_at || line.created_at
-                    ? new Date(line.activated_at || line.created_at).toLocaleDateString(
-                        "en-GB",
-                        {
-                          day: "numeric",
-                          month: "short",
-                          year: "numeric",
-                        }
-                      )
-                    : "Confirmed by network";
-                let contractType = "Monthly rolling";
-                const networkTechnology = "—"; // was "5G eligible" (made up, not from the backend)
-                let price = Number(line.price || 0);
-                let isUnlim = false;
-                let roamingIncluded = true;
-                let callsLabel = "Unlimited UK calls";
-                let textsLabel = "Unlimited UK texts";
-
-                const metric: LineUsageMetrics = {
-                  dataRemaining: 0,
-                  dataTotal: 0,
-                  dataUsed: 0,
-                  callsRemaining: null,
-                  callsTotal: null,
-                  callsUnlimited: true,
-                  textsRemaining: null,
-                  textsTotal: null,
-                  textsUnlimited: true,
-                  roamingRemaining: 0,
-                  roamingTotal: 0,
-                };
-
-                try {
-                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                  const details = (await beQuick.getPlanDetails(line.id, true)) as any;
-                  const currentPlan = details?.current_plans?.[0];
-                  if (currentPlan?.name) {
-                    planName = currentPlan.name;
-                  }
-                  if (currentPlan?.price !== undefined) {
-                    price = Number(currentPlan.price);
-                  }
-                  if (currentPlan?.billing_period || currentPlan?.contract_type) {
-                    contractType = String(
-                      currentPlan.contract_type || currentPlan.billing_period
-                    );
-                  }
-
-                  // Match against Django catalogue plans if price or data allowance is missing
-                  const matchedCataloguePlan = cataloguePlans.find(
-                    (cp) =>
-                      cp.name?.toLowerCase() === planName.toLowerCase() ||
-                      planName.toLowerCase().includes(cp.name?.toLowerCase() || "___")
-                  );
-                  if (!price && matchedCataloguePlan) {
-                    price = Number(
-                      matchedCataloguePlan.price_30 ||
-                        matchedCataloguePlan.final_price ||
-                        matchedCataloguePlan.price ||
-                        0
-                    );
-                  }
-
-                  if (planName.toLowerCase().includes("unlimited")) {
-                    isUnlim = true;
-                  }
-
-                  if (details?.service_period?.start_at && activationDate === "Confirmed by network") {
-                    activationDate = new Date(
-                      details.service_period.start_at
-                    ).toLocaleDateString("en-GB", {
-                      day: "numeric",
-                      month: "short",
-                      year: "numeric",
-                    });
-                  }
-
-                  if (details?.service_period?.end_at) {
-                    const endDate = new Date(details.service_period.end_at);
-                    renewDate = endDate.toLocaleDateString("en-GB", {
-                      day: "numeric",
-                      month: "short",
-                    });
-                  }
-
-                  if (details?.usage_summary?.data) {
-                    const d = details.usage_summary.data;
-                    const tot = d.total ? kbToGb(Number(d.total)) : 0;
-                    const usd = d.used ? kbToGb(Number(d.used)) : 0;
-                    const rem =
-                      d.remaining !== undefined
-                        ? kbToGb(Number(d.remaining))
-                        : Math.max(0, Number((tot - usd).toFixed(1)));
-                    metric.dataTotal = tot;
-                    metric.dataUsed = usd;
-                    metric.dataRemaining = rem;
-                  } else if (matchedCataloguePlan?.data_allowance) {
-                    const parsedGb = parseFloat(
-                      String(matchedCataloguePlan.data_allowance)
-                    );
-                    if (!isNaN(parsedGb)) {
-                      metric.dataTotal = parsedGb;
-                      metric.dataRemaining = parsedGb;
-                    }
-                  }
-
-                  if (details?.usage_summary?.voice) {
-                    const v = details.usage_summary.voice;
-                    if (v.total && !v.unlimited) {
-                      metric.callsUnlimited = false;
-                      metric.callsTotal = Number(v.total);
-                      metric.callsRemaining = Number(v.remaining ?? v.total);
-                      callsLabel = `${metric.callsRemaining} mins left`;
-                    }
-                  }
-
-                  if (details?.usage_summary?.sms) {
-                    const s = details.usage_summary.sms;
-                    if (s.total && !s.unlimited) {
-                      metric.textsUnlimited = false;
-                      metric.textsTotal = Number(s.total);
-                      metric.textsRemaining = Number(s.remaining ?? s.total);
-                      textsLabel = `${metric.textsRemaining} texts left`;
-                    }
-                  }
-
-                  if (details?.usage_summary?.international_data) {
-                    const id = details.usage_summary.international_data;
-                    metric.roamingTotal = id.total ? kbToGb(Number(id.total)) : 0;
-                    metric.roamingRemaining =
-                      id.remaining !== undefined
-                        ? kbToGb(Number(id.remaining))
-                        : metric.roamingTotal;
-                    roamingIncluded = metric.roamingTotal > 0;
-                  }
-                } catch (e) {
-                  console.warn("Could not fetch plan details for line", line.id, e);
-                }
-
-                newUsageMap[lineId] = metric;
-
-                return {
-                  id: lineId,
-                  number: formatUkNumber(line.mdn),
-                  planName,
-                  simType,
-                  status,
-                  renewDate,
-                  activationDate,
-                  contractType,
-                  networkTechnology,
-                  price,
-                  isPrimary: isPrimary(line) || idx === 0,
-                  isUnlimited: isUnlim,
-                  transferInProgress: status === "Pending",
-                  callsLabel,
-                  textsLabel,
-                  roamingIncluded,
-                };
-              })
-            );
-
-            setLines(loadedLines);
-            setUsageMetrics(newUsageMap);
-            setUnreadNotifications(loadedLines.length);
-
-            const primary = loadedLines.find((l) => l.isPrimary) || loadedLines[0];
-            if (primary) {
-              setActiveLineId(primary.id);
-              setNextCollectionDate(primary.renewDate);
-            }
-
-            // Sum active line prices as fallback next collection amount if current bill is 0
-            const sumPrices = loadedLines
-              .filter((l) => l.status.toLowerCase() === "active")
-              .reduce((acc, l) => acc + (l.price || 0), 0);
-            if (sumPrices > 0) {
-              setNextCollectionAmount(Number(sumPrices.toFixed(2)));
-            }
-          }
-        } catch (e) {
-          console.warn("Error fetching user lines:", e);
-        }
-
-        // Fetch Payment Methods
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const pmRes = (await beQuick.getPaymentMethods(foundSubscriberId)) as any;
-          const pms = pmRes?.payment_methods || pmRes?.data || [];
-          if (Array.isArray(pms) && pms.length > 0) {
-            const pm = pms[0];
-            const typeStr = pm.payment_type || pm.type || "Direct Debit";
-            setPaymentMethodLabel(
-              typeStr.toLowerCase().includes("card") ? "Card payment" : "Direct Debit"
-            );
-          }
-        } catch {}
-
-        // Fetch Current Bill
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const bill = (await beQuick.getCurrentBill(foundSubscriberId)) as any;
-          if (bill) {
-            const tot = Number(bill.total || 0);
-            if (tot > 0) setNextCollectionAmount(tot);
-            if (bill.closed_at || bill.due_at) {
-              const bd = new Date(bill.closed_at || bill.due_at);
-              setNextCollectionDate(
-                bd.toLocaleDateString("en-GB", {
-                  day: "numeric",
-                  month: "short",
-                })
-              );
-            }
-          }
-        } catch (e) {
-          console.warn("Error fetching current bill:", e);
-        }
-
-        // Fetch BeQuick Orders
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const ordRes = (await beQuick.getOrders(foundSubscriberId)) as any;
-          const list = ordRes?.orders || ordRes?.data || [];
-          if (list.length > 0) {
-            const first = list[0];
-            const amt = Number(first.amount || first.total || 0);
-            if (amt > 0) setLastPaymentAmount(amt);
-            if (first.created_at) {
-              setLastPaymentDate(
-                new Date(first.created_at).toLocaleDateString("en-GB", {
-                  day: "numeric",
-                  month: "short",
-                  year: "numeric",
-                })
-              );
-            }
-            setLastPaymentStatus(niceStatus(first.status || "Settled"));
-          }
-        } catch (e) {
-          console.warn("Error fetching orders:", e);
-        }
       }
 
-      // Merge BeQuick lines, Django SIM order lines, and local storage additions
+      // Merge Django SIM order lines, and local storage additions
       setLines((current) => {
         const combined = [...current];
         for (const osl of orderSimLines) {

@@ -51,11 +51,7 @@ import {
   ComparePlansModal,
 } from "../components/DashboardModals";
 
-// Real BeQuick API Helper
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-import beQuick from "../../utils/dasdbeQuickApi";
 import {
-  getFallbackUserLine,
   getBoosterSummary,
   recordBoosterPurchase,
 } from "../../utils/dashboardSync";
@@ -117,25 +113,6 @@ function formatUkNumber(mdn?: string | number): string {
     return `${s.slice(0, 5)} ${s.slice(5)}`;
   }
   return String(mdn);
-}
-
-function niceStatus(status?: string): string {
-  switch ((status || "").toLowerCase()) {
-    case "active":
-      return "Active";
-    case "inactive":
-    case "paused":
-    case "suspended":
-      return "Paused";
-    case "cancelled":
-    case "terminated":
-      return "Inactive";
-    case "draft":
-    case "pending":
-      return "Pending";
-    default:
-      return status ? status.charAt(0).toUpperCase() + status.slice(1) : "Inactive";
-  }
 }
 
 export default function BillsAndPaymentsPage() {
@@ -352,7 +329,7 @@ export default function BillsAndPaymentsPage() {
     } catch {}
   };
 
-  // ── Fetch 100% Dynamic Billing, Lines, Statements & Payment Methods from Django & BeQuick APIs ──
+  // ── Fetch 100% Dynamic Billing, Lines, Statements & Payment Methods from Django APIs ──
   const loadBillingData = useCallback(async () => {
     setIsLoading(true);
     try {
@@ -569,94 +546,11 @@ export default function BillsAndPaymentsPage() {
         }
       }
 
-      // 2. Query BeQuick subscriber by email if not found in Django
-      if (!foundSubscriberId && email) {
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const subRes = (await beQuick.getSubscriberByEmail(email)) as any;
-          if (subRes && subRes.subscriber_id) {
-            foundSubscriberId = subRes.subscriber_id;
-          }
-        } catch (e) {
-          console.warn("Could not query BeQuick subscriber:", e);
-        }
-      }
-
-      // 3. If subscriber found, fetch real subscriber details, live lines, payment methods, and billing statements
+      // 3. If subscriber found, load bills from Django orders / ZoikoNex
       if (foundSubscriberId) {
         setSubscriberId(foundSubscriberId);
         const subDigits = String(foundSubscriberId).replace(/\D/g, "");
         setMandateRefSuffix(subDigits.slice(-4) || String(foundSubscriberId));
-
-        // 3a. Subscriber details
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const subDetails = (await beQuick.getSubscriberDetails(foundSubscriberId)) as any;
-          const subObj =
-            subDetails?.subscriber || subDetails?.subscribers?.[0] || subDetails;
-          if (subObj) {
-            const bqName = [subObj.first_name, subObj.last_name]
-              .filter(Boolean)
-              .join(" ")
-              .trim();
-            if (bqName) setUserName(bqName);
-            const creditVal = parseFloat(
-              subObj.credit_balance || subObj.wallet_balance || subObj.balance || "0"
-            );
-            if (!isNaN(creditVal) && creditVal >= 0) {
-              setAccountCredit(creditVal);
-            }
-          }
-        } catch {}
-
-        // 3b. Payment methods from BeQuick
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const pmRes = (await beQuick.getPaymentMethods(foundSubscriberId)) as any;
-          const pms = pmRes?.payment_methods || pmRes?.data || [];
-          if (Array.isArray(pms) && pms.length > 0) {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const cardPm = pms.find(
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              (m: any) => m.card_number || m.last_four || m.brand || m.card_type
-            ) || pms[0];
-
-            if (cardPm) {
-              const last4 = String(
-                cardPm.last_four ||
-                  cardPm.card_last4 ||
-                  (cardPm.card_number ? String(cardPm.card_number).slice(-4) : "")
-              );
-              const brand =
-                cardPm.brand ||
-                cardPm.card_type ||
-                cardPm.payment_type ||
-                "Saved card";
-              const expMonth = cardPm.expiration_month || cardPm.exp_month || "";
-              const expYear = cardPm.expiration_year || cardPm.exp_year || "";
-              const expiry =
-                expMonth && expYear
-                  ? `${String(expMonth).padStart(2, "0")}/${expYear}`
-                  : "Active";
-
-              if (last4) {
-                setSavedCard({
-                  id: String(cardPm.id || "pm-1"),
-                  brand: String(brand),
-                  last4,
-                  expiry,
-                });
-              }
-            }
-
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const bankPm = pms.find((m: any) => m.account_number || m.routing_number);
-            if (bankPm?.account_number) {
-              setBankLast2(String(bankPm.account_number).slice(-2));
-              setMandateStatusLabel("Active");
-            }
-          }
-        } catch {}
 
         // Check local storage for user-managed payment methods
         if (typeof window !== "undefined") {
@@ -680,175 +574,7 @@ export default function BillsAndPaymentsPage() {
           */
         }
 
-        // 3c. Live User Lines from BeQuick
-        let loadedLines: BillingLineItem[] = [];
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const bqLines = ((await beQuick.getUserLines(foundSubscriberId)) || []) as any[];
-          if (bqLines && bqLines.length > 0) {
-            loadedLines = await Promise.all(
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              bqLines.map(async (line: any) => {
-                const lineId = String(line.id);
-                let planName = line.device_name || line.plan_name || "Zoiko Mobile Plan";
-                let renewDate = "—";
-                const status = niceStatus(line.status);
-                let price = Number(line.price || 0);
-
-                try {
-                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                  const details = (await beQuick.getPlanDetails(line.id, true)) as any;
-                  const currentPlan = details?.current_plans?.[0];
-                  if (currentPlan?.name) {
-                    planName = currentPlan.name;
-                  }
-                  if (currentPlan?.price !== undefined) {
-                    price = Number(currentPlan.price);
-                  }
-                  const matchedCataloguePlan = cataloguePlans.find(
-                    (cp) =>
-                      cp.name?.toLowerCase() === planName.toLowerCase() ||
-                      planName.toLowerCase().includes(cp.name?.toLowerCase() || "___")
-                  );
-                  if (!price && matchedCataloguePlan) {
-                    price = Number(
-                      matchedCataloguePlan.price_30 ||
-                        matchedCataloguePlan.final_price ||
-                        matchedCataloguePlan.price ||
-                        0
-                    );
-                  }
-                  if (details?.service_period?.end_at) {
-                    renewDate = new Date(
-                      details.service_period.end_at
-                    ).toLocaleDateString("en-GB", {
-                      day: "numeric",
-                      month: "short",
-                    });
-                  }
-                } catch {}
-
-                return {
-                  id: lineId,
-                  number: formatUkNumber(line.mdn),
-                  planName,
-                  monthlyPrice: Number(price.toFixed(2)),
-                  status,
-                  renewDate,
-                };
-              })
-            );
-            setLines(loadedLines);
-            setUnreadNotifications(loadedLines.length);
-            if (loadedLines.length > 0) {
-              setMandateStatusLabel("Active");
-            }
-          }
-        } catch (e) {
-          console.warn("Error fetching user lines:", e);
-        }
-
-        // 3d. Billing Statements & Orders from BeQuick
-        const statementsList: IssuedBillItem[] = [];
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const stmtRes = (await beQuick.request(
-            `/billing_statements?by_subscriber_id=${foundSubscriberId}`
-          )) as any;
-          const rawStatements = stmtRes?.data?.billing_statements || [];
-          if (Array.isArray(rawStatements) && rawStatements.length > 0) {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            rawStatements.forEach((stmt: any, idx: number) => {
-              const rawAmt =
-                stmt.total_cents != null
-                  ? Number(stmt.total_cents) / 100
-                  : Number(stmt.total || stmt.balance || 0);
-              const dtObj = stmt.closed_at || stmt.created_at || stmt.due_at
-                ? new Date(stmt.closed_at || stmt.created_at || stmt.due_at)
-                : now;
-              const issuedDate = dtObj.toLocaleDateString("en-GB", {
-                day: "numeric",
-                month: "short",
-                year: "numeric",
-              });
-              const dueShort = dtObj.toLocaleDateString("en-GB", {
-                day: "numeric",
-                month: "short",
-              });
-              const dueWeekday = dtObj.toLocaleDateString("en-GB", {
-                weekday: "long",
-              });
-              const monthShort = dtObj.toLocaleDateString("en-GB", {
-                month: "short",
-              });
-              const isOpen =
-                stmt.status?.toLowerCase() === "current" ||
-                stmt.state?.toLowerCase() === "open" ||
-                idx === 0;
-
-              statementsList.push({
-                id: String(stmt.id || `stmt-${idx}`),
-                reference: stmt.statement_number || `INV-${stmt.id || idx + 1}`,
-                amount: Number(rawAmt.toFixed(2)),
-                issuedDate,
-                dueDate: issuedDate,
-                dueShort,
-                dueWeekday,
-                periodLabel: stmt.billing_period || issuedDate,
-                monthShort,
-                status: isOpen ? "Issued" : "Paid",
-                isLatest: idx === 0,
-              });
-            });
-          }
-        } catch {}
-
-        // Also check BeQuick Orders if no billing_statements returned yet
-        if (statementsList.length === 0) {
-          try {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const ordRes = (await beQuick.getOrders(foundSubscriberId)) as any;
-            const list = ordRes?.orders || ordRes?.data || [];
-            if (Array.isArray(list) && list.length > 0) {
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              list.forEach((ord: any, idx: number) => {
-                const amt = Number(ord.amount || ord.total || 0);
-                const dtObj = ord.created_at ? new Date(ord.created_at) : now;
-                const issuedDate = dtObj.toLocaleDateString("en-GB", {
-                  day: "numeric",
-                  month: "short",
-                  year: "numeric",
-                });
-                const dueShort = dtObj.toLocaleDateString("en-GB", {
-                  day: "numeric",
-                  month: "short",
-                });
-                const dueWeekday = dtObj.toLocaleDateString("en-GB", {
-                  weekday: "long",
-                });
-                const monthShort = dtObj.toLocaleDateString("en-GB", {
-                  month: "short",
-                });
-                statementsList.push({
-                  id: String(ord.id || `bq-ord-${idx}`),
-                  reference: `INV-${ord.id || idx + 1}`,
-                  amount: Number(amt.toFixed(2)),
-                  issuedDate,
-                  dueDate: issuedDate,
-                  dueShort,
-                  dueWeekday,
-                  periodLabel: issuedDate,
-                  monthShort,
-                  status: idx === 0 ? "Issued" : "Paid",
-                  isLatest: idx === 0,
-                });
-              });
-            }
-          } catch {}
-        }
-
-        let combinedBills =
-          statementsList.length > 0 ? statementsList : djangoInvoices;
+        let combinedBills = djangoInvoices;
 
         if (combinedBills.length === 0) {
           try {
@@ -887,7 +613,7 @@ export default function BillsAndPaymentsPage() {
         setBillsHistory([]);
       }
 
-      // Merge BeQuick lines, Django Transatel lines, and fallback
+      // Merge Django Transatel lines and fallback
       setLines((current) => {
         const combined = [...current];
         for (const obl of orderBillingLines) {
@@ -900,6 +626,11 @@ export default function BillsAndPaymentsPage() {
           return combined;
         }
 
+        // Only real lines are shown. No line is made up from the saved phone number any more.
+        setUnreadNotifications(0);
+        return [];
+
+        /* Old fallback (made up an "Active" line from the saved phone number), kept for reference:
         const fallback = getFallbackUserLine(userData);
         if (!fallback) {
           setUnreadNotifications(0);
@@ -915,6 +646,7 @@ export default function BillsAndPaymentsPage() {
         };
         setUnreadNotifications(1);
         return [primaryLine];
+        */
       });
     } catch (err) {
       console.error("Failed to load dynamic billing data:", err);
