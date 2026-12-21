@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { ChatConsentProvider, useChatConsent } from "./consent/ConsentProvider";
+import ChatConsentLayer from "./consent/ChatConsentLayer";
 
 // The Zovie chatbot is served by this same website (see /public/zovie-chat.html),
 // so there is no separate service to run. ?embed=1 tells the page to hide its own
@@ -17,17 +19,19 @@ export function openChat() {
   }
 }
 
-export default function ChatbotWidget() {
+function ChatbotWidgetInner() {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false); // lazily create the iframe
-  const [unread, setUnread] = useState(true);
   const panelRef = useRef<HTMLDivElement | null>(null);
+  const iframeRef = useRef<HTMLIFrameElement | null>(null);
+
+  // Consent gate for the chatbot (deny-by-default per the Group standard).
+  const { allowed, status, gpc, openPreferences } = useChatConsent();
 
   const show = useCallback(() => {
     setMounted(true);
     setOpen(true);
-    setUnread(false);
   }, []);
 
   // Other components call openChat() -> OPEN_EVENT.
@@ -46,7 +50,24 @@ export default function ChatbotWidget() {
     return () => window.removeEventListener("keydown", onKey);
   }, [open]);
 
-  // The embedded chatbot asks us to close the panel or navigate same-site (keeps the user in the app).
+  // Push the current consent decision into the embedded chatbot so it can gate
+  // any optional technology deny-by-default (Standard §3). Sent on every change
+  // and whenever the iframe asks for it.
+  const postConsent = useCallback(() => {
+    const win = iframeRef.current?.contentWindow;
+    if (!win) return;
+    win.postMessage(
+      { type: "zoiko:consent", allowed, status, gpc },
+      window.location.origin,
+    );
+  }, [allowed, status, gpc]);
+
+  useEffect(() => {
+    postConsent();
+  }, [postConsent]);
+
+  // The embedded chatbot asks us to close the panel, navigate same-site, request
+  // the consent state, or open the cookie preferences.
   useEffect(() => {
     const onMessage = (e: MessageEvent) => {
       if (e.origin !== window.location.origin) return;
@@ -55,6 +76,15 @@ export default function ChatbotWidget() {
       // Minimise / close buttons live in the chat's own header.
       if (data.type === "zovie:close") {
         setOpen(false);
+        return;
+      }
+      // The chat (or its menu) can request/trigger consent interactions.
+      if (data.type === "zovie:ready" || data.type === "zoiko:consent-request") {
+        postConsent();
+        return;
+      }
+      if (data.type === "zoiko:open-cookie-settings") {
+        openPreferences();
         return;
       }
       if (data.type !== "zovie:navigate" || !data.url) return;
@@ -67,7 +97,7 @@ export default function ChatbotWidget() {
     };
     window.addEventListener("message", onMessage);
     return () => window.removeEventListener("message", onMessage);
-  }, [router]);
+  }, [router, postConsent, openPreferences]);
 
   return (
     <>
@@ -85,11 +115,16 @@ export default function ChatbotWidget() {
         >
           {/* Embedded chatbot — kept mounted so the conversation survives closing the panel */}
           <iframe
+            ref={iframeRef}
             src={CHAT_URL}
             title="Zovie chat"
             className="h-full w-full flex-1 border-0 bg-white"
             allow="microphone"
+            onLoad={postConsent}
           />
+
+          {/* Consent gate (banner, preference center, persistent Cookie settings). */}
+          <ChatConsentLayer />
         </div>
       )}
 
@@ -124,12 +159,15 @@ export default function ChatbotWidget() {
             }}
           />
         )}
-        {!mounted && unread && (
-          <span className="absolute -right-0.5 -top-0.5 flex h-5 w-5 items-center justify-center rounded-full border-2 border-white bg-[#E5125A] text-[10px] font-bold text-white">
-            1
-          </span>
-        )}
       </button>
     </>
+  );
+}
+
+export default function ChatbotWidget() {
+  return (
+    <ChatConsentProvider>
+      <ChatbotWidgetInner />
+    </ChatConsentProvider>
   );
 }
