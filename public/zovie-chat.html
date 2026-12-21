@@ -598,6 +598,10 @@ body.embed #chatbot{
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/></svg>
         Rate this chat
       </button>
+      <button role="menuitem" id="cookie-btn">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><circle cx="9" cy="10" r="0.6"/><circle cx="14.5" cy="9" r="0.6"/><circle cx="15" cy="14" r="0.6"/><circle cx="10" cy="15" r="0.6"/></svg>
+        Cookie settings
+      </button>
     </div>
   </div>
 
@@ -1518,6 +1522,49 @@ msgs.addEventListener('click', e => {
 })
 
 /* ══════════════════════════════════════════════════════
+   CONSENT GATE (deny-by-default)
+   The parent website runs the Consent Management Platform and
+   pushes the decision in via postMessage. Until a decision
+   arrives, every optional technology is denied. Any optional
+   analytics/personalisation/advertising code added to this
+   chat MUST call zoikoConsentAllows(category) before it runs.
+══════════════════════════════════════════════════════ */
+window.ZOIKO_CONSENT = {
+  allowed: { necessary: true, functional: false, analytics: false, personalisation: false, advertising: false },
+  status: 'UNKNOWN',
+  gpc: false,
+}
+window.zoikoConsentAllows = function (category) {
+  return !!(window.ZOIKO_CONSENT.allowed && window.ZOIKO_CONSENT.allowed[category])
+}
+window.addEventListener('message', function (e) {
+  if (e.origin !== location.origin) return
+  var d = e.data
+  if (!d || d.type !== 'zoiko:consent') return
+  window.ZOIKO_CONSENT = {
+    allowed: Object.assign(
+      { necessary: true, functional: false, analytics: false, personalisation: false, advertising: false },
+      d.allowed || {}
+    ),
+    status: d.status || 'UNKNOWN',
+    gpc: !!d.gpc,
+  }
+  // Optional technologies can subscribe to react to changes/withdrawal.
+  window.dispatchEvent(new CustomEvent('zoiko:consentchange', { detail: window.ZOIKO_CONSENT }))
+})
+
+/* "Cookie settings" menu item opens the parent CMP preference centre. */
+var cookieBtn = document.getElementById('cookie-btn')
+if (cookieBtn) {
+  cookieBtn.addEventListener('click', function () {
+    toggleMenu(false)
+    if (EMBED && window.parent !== window) {
+      window.parent.postMessage({ type: 'zoiko:open-cookie-settings' }, '*')
+    }
+  })
+}
+
+/* ══════════════════════════════════════════════════════
    EMBED MODE
    The website provides its own floating toggle, so hide ours
    and open the chat straight away.
@@ -1525,6 +1572,11 @@ msgs.addEventListener('click', e => {
 if (EMBED) {
   document.body.classList.add('embed')
   openChat()
+  if (window.parent !== window) {
+    // Tell the host we are ready and ask for the current consent decision.
+    window.parent.postMessage({ type: 'zovie:ready' }, '*')
+    window.parent.postMessage({ type: 'zoiko:consent-request' }, '*')
+  }
 }
 </script>
 </body>
