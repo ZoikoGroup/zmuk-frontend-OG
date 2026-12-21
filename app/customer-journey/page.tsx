@@ -102,7 +102,7 @@ const JOURNEYS: JourneyCard[] = [
       "Choose a plan, decide about your number, add your details and pay securely. We’ll track your order until the network confirms your line.",
     steps: "7 steps · Acquisition + first line",
     image: "/images/customer-journey/image (6).png",
-    href: "/plans",
+    href: "/sim-only-plans",
   },
   {
     id: "switch-and-save",
@@ -130,7 +130,7 @@ const JOURNEYS: JourneyCard[] = [
       "Buy and manage lines for your business, with prices shown excluding and including VAT.",
     steps: "6 steps · Company + multi-line order",
     image: "/images/customer-journey/image (7).png",
-    href: "/business-deals_sim-only-plans",
+    href: "/business-sim-plans",
   },
   {
     id: "upgrade-plan",
@@ -267,7 +267,7 @@ export default function CustomerJourneyPage() {
 
             <div className="flex flex-wrap items-center gap-3 pt-2">
               <Link
-                href="/plans"
+                href="/sim-only-plans"
                 className="inline-flex items-center justify-center rounded-full bg-[#E5195E] px-5 py-2.5 text-sm font-semibold text-white shadow-[0px_8px_16px_-8px_rgba(229,25,94,0.8)] transition-all hover:bg-[#C80F57] active:scale-[0.98]"
               >
                 Start with a new SIM

@@ -6,8 +6,11 @@ import StripePaymentForm, { StripePaymentFormRef } from "../components/StripePay
 import type { StripeElementsOptions } from "@stripe/stripe-js";
 import { isLoggedIn as checkIsLoggedIn, getUser, getToken } from "../utils/auth";
 import { useCart } from "../context/CartContext";
-import { getActivePromotion, type Promotion } from "../config/promotions";
-import { ShieldCheck } from "lucide-react";
+import { openChat } from "../components/ChatbotWidget";
+import { type Promotion } from "../config/promotions"; // getActivePromotion: auto-fill disabled, see below
+import { HOLIDAY_OFFER, isHolidayOfferOpen } from "../config/holidayOffer";
+import { ArrowLeftRight, BadgeCheck, CalendarDays, ChevronRight, Database, Headphones, MessageCircle, Phone, Plane, ShoppingCart, Users, Check, CreditCard, Lock, Mail, Minus, Plus, QrCode, ShieldCheck, ShoppingBag, Signal, Smartphone, Ticket, Trash2, Truck, UserRound } from "lucide-react";
+import { listSavedCards, cardBrandLabel, cardExpiryLabel, type SavedCardsList } from "../utils/savedCardsApi";
 
 
 // Initialize Stripe ONCE outside the component — calling loadStripe()
@@ -85,6 +88,13 @@ interface CheckoutIssue {
   lines?: { cartKey: string; unit_price: string }[];
   serverDiscount?: number;
   serverTotal?: number;
+  /** Five-line limit (FRONTEND_GUIDE_Five-line-limit-checkout): LINE_LIMIT_EXCEEDED / GUEST_LINE_LIMIT_EXCEEDED */
+  limit?: number;
+  occupied?: number;
+  remaining?: number;
+  requested?: number;
+  /** LOGIN_REQUIRED reason, e.g. "esim" */
+  reason?: string;
 }
 
 interface FormErrors {
@@ -149,20 +159,21 @@ const InputField = ({
   error?: string;
   children: React.ReactNode;
 }) => (
-  <div className="flex flex-col gap-1">
-    <label className="text-sm font-semibold text-gray-700 dark:text-gray-300">
+  <div className="flex flex-col gap-1.5">
+    <label className="text-xs font-bold uppercase tracking-wide text-gray-500">
       {label}
-      {required && <span className="text-red-500 ml-0.5">*</span>}
+      {required && <span className="ml-0.5 text-[#e6007e]">*</span>}
     </label>
     {children}
-    {error && <p className="text-xs text-red-500">{error}</p>}
+    {error && <p className="text-xs font-medium text-red-500">{error}</p>}
   </div>
 );
 
 const inputClass = (error?: string) =>
-  `w-full rounded-lg border px-3 py-2.5 text-sm outline-none transition-colors
-   focus:ring-2 focus:ring-red-300 focus:border-red-400 
-   ${error ? "border-red-400 bg-red-50 dark:bg-red-900" : "border-gray-200 bg-white dark:bg-gray-800 "}`;
+  `h-12 w-full rounded-xl border-2 px-3.5 text-sm font-medium text-gray-900 outline-none transition
+   placeholder:font-normal placeholder:text-gray-400
+   focus:border-[#e6007e] focus:ring-4 focus:ring-[#e6007e]/10 disabled:bg-gray-50 disabled:text-gray-500
+   ${error ? "border-red-400 bg-red-50" : "border-gray-200 bg-white hover:border-gray-300"}`;
 
 // ── Address Form ──────────────────────────────────────────────────────────────
 
@@ -199,7 +210,7 @@ const AddressForm = ({
   includeShipping?: boolean;
   onValidateField: (errKey: string, value: string, filterMsg?: string) => void;
 }) => (
-  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-gray-700 dark:text-gray-300">
+  <div className="grid grid-cols-1 gap-4 text-gray-700 sm:grid-cols-2">
     {(Object.keys(address) as Array<keyof Address>).map((key) => {
       const meta = billingFieldMeta[key] || { label: key, placeholder: key };
       const errKey = `${prefix}${key.charAt(0).toUpperCase() + key.slice(1)}`;
@@ -267,11 +278,11 @@ const Modal = ({
 }) => {
   if (!show) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm">
-      <div className="bg-white rounded-2xl shadow-2xl w-full max-w-md mx-4 overflow-hidden">
-        <div className="flex items-center justify-between px-6 py-4 border-b border-gray-100">
-          <h3 className="font-bold text-gray-900">{title}</h3>
-          <button onClick={onClose} className="text-gray-400 hover:text-gray-600 transition-colors">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B0210]/60 backdrop-blur-sm">
+      <div className="mx-4 w-full max-w-md overflow-hidden rounded-3xl bg-white shadow-[0_30px_80px_rgba(30,0,40,0.35)]">
+        <div className="flex items-center justify-between border-b border-gray-100 px-6 py-4">
+          <h3 className="font-black text-gray-900">{title}</h3>
+          <button onClick={onClose} aria-label="Close" className="grid h-8 w-8 place-items-center rounded-full text-gray-400 transition hover:bg-gray-100 hover:text-gray-700">
             <svg className="w-5 h-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
             </svg>
@@ -285,13 +296,35 @@ const Modal = ({
 
 // ── Main Component ────────────────────────────────────────────────────────────
 
+/**
+ * HOLIDAY-OFFER is for personal SIM-only plans. The backend decides WHICH plans (the coupon's plan list in admin):
+ * it checks the code against the basket at create-intent and answers COUPON_INVALID otherwise.
+ * This only decides whether to pre-fill the code; the customer still clicks Apply.
+ */
+function isHolidayCandidate(item: CartItem): boolean {
+  const raw = item._raw as RawCartItem & { metadata?: { publicSectorDiscount?: boolean } };
+  if (raw.type !== "plan") return false;
+  if (raw.metadata?.publicSectorDiscount) return false;
+  const cat = (item.category || "").toLowerCase();
+  return /sim.?only/.test(cat) && !/business|data/.test(cat);
+}
+
 export default function CheckoutPage() {
   const stripeFormRef = useRef<StripePaymentFormRef>(null);
   const [showOrderErrorPopup, setShowOrderErrorPopup] = useState(false);
   const [orderError, setOrderError] = useState("");
   const [clientSecret, setClientSecret] = useState("");
   const [orderRef, setOrderRef] = useState("");
+  // Order-status token from create-intent (returns guide section 1). In memory only: never localStorage,
+  // sessionStorage, the URL, logs or analytics. Sent as X-Checkout-Status-Token on order-status calls.
+  const [statusToken, setStatusToken] = useState("");
   const [showThankYou, setShowThankYou] = useState(false);
+  // Paid, but the account had no free line slot: the team reviews the order (sim_status "needs_review").
+  // "manual" = refunded and closed by Finance/Operations (V1.4). Never show activation or eSIM steps for either.
+  const [simNote, setSimNote] = useState<"" | "needs_review" | "manual">("");
+  const needsReview = simNote === "needs_review";
+  // Optional hint from GET /lines/eligibility/ (capacity). Only a hint; create-intent is the real check.
+  const [lineRoom, setLineRoom] = useState<number | null>(null);
   // The cart lives in CartContext (single source of truth). Never read or
   // write localStorage["cart"] directly here — CartContext would overwrite it
   // with its own (stale) copy on the next add-to-cart.
@@ -322,6 +355,7 @@ export default function CheckoutPage() {
   // Live site-wide promotion whose code was pre-filled into the coupon box.
   const [prefilledPromo, setPrefilledPromo] = useState<Promotion | null>(null);
   const promoPrefillDone = useRef(false);
+  const holidayPrefillDone = useRef(false);
   const [checkoutIssue, setCheckoutIssue] = useState<CheckoutIssue | null>(null);
   // Discount confirmed by the customer after the server recalculated it (409 PRICE_CHANGED).
   const [serverDiscount, setServerDiscount] = useState<number | null>(null);
@@ -330,6 +364,14 @@ export default function CheckoutPage() {
   const [showLoginPopup, setShowLoginPopup] = useState(false);
   const [loginPromptReason, setLoginPromptReason] = useState<"coupon" | "order">("order");
   const [isLoggedIn, setIsLoggedIn] = useState(false);
+
+  // Saved cards (backend). null = not loaded yet. Guests and "feature off" both give enabled:false.
+  const [savedList, setSavedList] = useState<SavedCardsList | null>(null);
+  /** a saved card id, or "new" for a new card */
+  const [payChoice, setPayChoice] = useState<string>("new");
+  const [saveCardTick, setSaveCardTick] = useState(false);
+  /** bump to ask for a fresh payment intent (after a declined saved card) */
+  const [intentNonce, setIntentNonce] = useState(0);
   const [agreeTerms, setAgreeTerms] = useState(false);
   const [showTermsPopup, setShowTermsPopup] = useState(false);
 
@@ -337,6 +379,7 @@ export default function CheckoutPage() {
   // the `appearance` object handed to it. So we detect dark mode by MEASURING
   // the actual payment card background and match Stripe to it.
   const paymentCardRef = useRef<HTMLDivElement>(null);
+  const cartSectionRef = useRef<HTMLElement>(null);
   const [isDark, setIsDark] = useState(false);
 
 
@@ -451,10 +494,14 @@ export default function CheckoutPage() {
             email: user.email || prev.email,
           }));
         }
-      } else {
-        setLoginPromptReason("order");
-        setShowLoginPopup(true);
       }
+      // Guests are no longer sent to a login popup on load: they can pay for physical SIMs and
+      // devices. The login prompt appears only when the basket needs it (eSIM / Switch & Save).
+      // Old behaviour, kept for reference:
+      // else {
+      //   setLoginPromptReason("order");
+      //   setShowLoginPopup(true);
+      // }
 
       // Prefill switch & save details if arriving from /switch-and-save
       try {
@@ -509,6 +556,12 @@ export default function CheckoutPage() {
     );
   }, [cart]);
 
+  // Guests can buy physical SIMs and devices without an account (Five-line guide, section 4).
+  // A login is only required for: an eSIM in the basket (V1.4) and Switch & Save orders.
+  // Coupons also need a login (handled in the coupon box).
+  const guestHasEsim = !isLoggedIn && cart.some((i) => i.simTypeKey === "esim" && i._raw?.type !== "product");
+  const loginRequiredToPay = !isLoggedIn && (guestHasEsim || isSwitchOrder);
+
   // ── Cart mutations ────────────────────────────────────────────────────────
 
   // All mutations go through CartContext, which persists to localStorage and
@@ -525,27 +578,50 @@ export default function CheckoutPage() {
 
   // ── Coupon ────────────────────────────────────────────────────────────────
 
-  // Pre-fill the live promotion's code (e.g. BLACKFRI30) once per visit. The
-  // date check runs in the browser, so it never depends on when the page was
-  // built. Waits for the cart so public sector / student orders (which can't
-  // take coupons) are skipped, and never overwrites or re-adds a code after
-  // the customer edits or removes it.
-  useEffect(() => {
-    if (!cartHydrated || promoPrefillDone.current) return;
-    promoPrefillDone.current = true;
-    if (hasPublicSectorDiscount) return;
-    const promo = getActivePromotion();
-    if (!promo) return;
-    setCoupon((current) => (current.trim() ? current : promo.code));
-    setPrefilledPromo(promo);
-  }, [cartHydrated, hasPublicSectorDiscount]);
-
+  // Black Friday sale ended — auto-fill of the promo code removed (2 Dec 2026).
+  // Kept commented for future site-wide promotions (see app/config/promotions.ts):
+  //
+  // // Pre-fill the live promotion's code (e.g. BLACKFRI30) once per visit. The
+  // // date check runs in the browser, so it never depends on when the page was
+  // // built. Waits for the cart so public sector / student orders (which can't
+  // // take coupons) are skipped, and never overwrites or re-adds a code after
+  // // the customer edits or removes it.
+  // useEffect(() => {
+  //   if (!cartHydrated || promoPrefillDone.current) return;
+  //   promoPrefillDone.current = true;
+  //   if (hasPublicSectorDiscount) return;
+  //   const promo = getActivePromotion();
+  //   if (!promo) return;
+  //   setCoupon((current) => (current.trim() ? current : promo.code));
+  //   setPrefilledPromo(promo);
+  // }, [cartHydrated, hasPublicSectorDiscount]);
+  //
   // Hint stays visible only while the promo code sits in the box, not yet applied.
   const showPromoHint =
     !!prefilledPromo &&
     !discountData &&
     !couponMessage &&
     coupon.trim().toUpperCase() === prefilledPromo.code;
+
+  // Pre-fill HOLIDAY-OFFER into the coupon box for a personal SIM-only basket while the offer is open.
+  // Waits for the cart; skips public sector / student baskets; never overwrites a code the customer typed;
+  // never re-adds it once removed. The customer clicks Apply themselves.
+  useEffect(() => {
+    if (!cartHydrated || holidayPrefillDone.current) return;
+    holidayPrefillDone.current = true;
+    if (hasPublicSectorDiscount) return;
+    if (!(cart.length > 0 && cart.every(isHolidayCandidate) && isHolidayOfferOpen())) return;
+    void Promise.resolve().then(() => {
+      setCoupon((current) => (current.trim() ? current : HOLIDAY_OFFER.code));
+      setPrefilledPromo({
+        code: HOLIDAY_OFFER.code,
+        label: "Christmas offer",
+        hint: `Christmas offer code added. Click Apply to save ${HOLIDAY_OFFER.percent}% on your first ${HOLIDAY_OFFER.discountedMonths} months.`,
+        startsAt: HOLIDAY_OFFER.startsAt,
+        endsAt: HOLIDAY_OFFER.endsAt,
+      });
+    });
+  }, [cartHydrated, cart, hasPublicSectorDiscount]);
 
   const handleApplyCoupon = async () => {
     const user = JSON.parse(localStorage.getItem("zoiko_user") ?? "null");
@@ -616,6 +692,52 @@ export default function CheckoutPage() {
 
   const total = Math.max(subtotal - (discountAmount || 0), 0);
 
+  // ── Saved cards ───────────────────────────────────────────────────────────
+  const applySavedList = (l: SavedCardsList) => {
+    setSavedList(l);
+    const d = l.payment_methods.find((c) => c.is_default && !c.expired) || l.payment_methods.find((c) => !c.expired);
+    setPayChoice((cur) =>
+      cur !== "new" && l.payment_methods.some((c) => c.id === cur && !c.expired) ? cur : d ? d.id : "new"
+    );
+    if (!l.can_add) setSaveCardTick(false);
+  };
+
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    let cancelled = false;
+    listSavedCards().then((l) => {
+      if (!cancelled) applySavedList(l);
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isLoggedIn]);
+
+  // Room left on the account (hint only). Fetched once when logged in, never on re-render.
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    let cancelled = false;
+    const token = getToken();
+    fetch(`${process.env.NEXT_PUBLIC_API_URL}/api/v1/lines/eligibility/`, {
+      headers: token ? { Authorization: `Token ${token}` } : {},
+    })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!cancelled && d?.capacity && typeof d.capacity.remaining === "number") setLineRoom(d.capacity.remaining);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isLoggedIn]);
+
+  const savedEnabled = isLoggedIn && !!savedList?.enabled;
+  const usingSavedId = savedEnabled && payChoice !== "new" ? payChoice : "";
+  const saveForLater = savedEnabled && !usingSavedId && saveCardTick && !!savedList?.can_add && !!savedList?.consent;
+  // Wait for the card list before creating the intent, so we don't create one for the wrong choice.
+  const savedReady = !isLoggedIn || savedList !== null;
+
   // ── Create Stripe payment intent ──────────────────────────────────────────
 
   // The server prices the cart itself and refuses a total that differs from the one
@@ -624,6 +746,7 @@ export default function CheckoutPage() {
 
   useEffect(() => {
     if (!(total > 0 && cart.length > 0)) return;
+    if (!savedReady) return;
     let cancelled = false;
     const token = getToken();
 
@@ -641,6 +764,9 @@ export default function CheckoutPage() {
         cart,
         billingAddress,
         shippingAddress,
+        // Saved cards: pay with a saved card, or save the new card after paying (never both)
+        ...(usingSavedId ? { paymentMethodId: usingSavedId } : {}),
+        ...(saveForLater ? { saveCard: true, saveCardConsentVersion: savedList?.consent?.version } : {}),
       }),
     })
       .then(async (r) => ({ status: r.status, body: await r.json().catch(() => ({})) }))
@@ -650,6 +776,7 @@ export default function CheckoutPage() {
         if (body.clientSecret) {
           setClientSecret(body.clientSecret);
           setOrderRef(body.order_ref || "");
+          setStatusToken(body.statusToken || "");
           setPsSaving(
             (Number(body.totals?.public_sector_discount) || 0) + (Number(body.totals?.student_discount) || 0),
           );
@@ -663,7 +790,34 @@ export default function CheckoutPage() {
         const message: string =
           body.message || body.error || "We couldn't prepare your payment. Please try again.";
 
-        if (code === "LOGIN_REQUIRED" || status === 401) {
+        if (
+          code === "PAYMENT_METHOD_NOT_FOUND" ||
+          code === "CONSENT_OUTDATED" ||
+          code === "LIMIT_REACHED" ||
+          code === "SAVED_CARDS_UNAVAILABLE"
+        ) {
+          // The saved-card list changed: reload it and let the customer choose again
+          setSaveCardTick(false);
+          setPayChoice("new");
+          listSavedCards().then((l) => {
+            if (!cancelled) applySavedList(l);
+          });
+          setCheckoutIssue({ code, message });
+        } else if (code === "LINE_LIMIT_EXCEEDED" || code === "GUEST_LINE_LIMIT_EXCEEDED") {
+          // Whole basket refused. Show the server's message; the customer edits the basket themselves.
+          const n = (v: unknown) => (v === undefined || v === null || v === "" ? undefined : Number(v));
+          setCheckoutIssue({
+            code,
+            message,
+            limit: n(body.limit),
+            occupied: n(body.occupied),
+            remaining: n(body.remaining),
+            requested: n(body.requested),
+          });
+        } else if (code === "LOGIN_REQUIRED" && body.reason === "esim") {
+          // Guest basket has an eSIM: keep the basket, ask them to log in or create an account.
+          setCheckoutIssue({ code: "LOGIN_REQUIRED", reason: "esim", message });
+        } else if (code === "LOGIN_REQUIRED" || status === 401) {
           setLoginPromptReason("order");
           setShowLoginPopup(true);
           setCheckoutIssue({ code: "LOGIN_REQUIRED", message: "Please log in to continue with this order." });
@@ -697,7 +851,7 @@ export default function CheckoutPage() {
       cancelled = true;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [total, subtotal, discountAmount, cart, appliedCoupon, isLoggedIn]);
+  }, [total, subtotal, discountAmount, cart, appliedCoupon, isLoggedIn, savedReady, usingSavedId, saveForLater, intentNonce]);
 
   /** The customer confirms the server's prices; the next create-intent call then succeeds. */
   const acceptServerPrices = () => {
@@ -806,7 +960,7 @@ export default function CheckoutPage() {
   // ── Place Order – Stripe ──────────────────────────────────────────────────
 
   const handlePlaceOrderStripe = async () => {
-    if (!checkIsLoggedIn()) {
+    if (!checkIsLoggedIn() && loginRequiredToPay) {
       setLoginPromptReason("order");
       setShowLoginPopup(true);
       return;
@@ -818,7 +972,25 @@ export default function CheckoutPage() {
       setLoading(true);
 
       // 1️⃣ Stripe payment
-      if (stripeFormRef.current) {
+      if (usingSavedId) {
+        // Saved card: no form. The backend attached the card, so the browser only confirms it
+        // (the bank's 3-D Secure pop-up may appear).
+        const stripe = await stripePromise;
+        if (!stripe || !clientSecret) {
+          setOrderError("Payment is not ready yet. Please try again.");
+          setShowOrderErrorPopup(true);
+          return;
+        }
+        const { error: cardError } = await stripe.confirmCardPayment(clientSecret);
+        if (cardError) {
+          // Declined or 3-D Secure abandoned: the old intent is tied to this card, so ask for a new one.
+          setOrderError(cardError.message || "Your payment didn't go through. Please choose another card.");
+          setShowOrderErrorPopup(true);
+          setClientSecret("");
+          setIntentNonce((n) => n + 1);
+          return;
+        }
+      } else if (stripeFormRef.current) {
         const result = await stripeFormRef.current.submitPayment();
         console.log("✅ Stripe result:", result);
         if (!result.success) {
@@ -838,37 +1010,43 @@ export default function CheckoutPage() {
       const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "";
       let confirmed = false;
 
-      try {
-        // Step 1: Get the payment intent ID stored on the order
-        const statusRes = await fetch(`${API_BASE}/api/v1/checkout/order-status/${orderRef}/`);
-        if (statusRes.ok) {
-          const statusData = await statusRes.json();
+      // The order is now confirmed only by the Stripe webhook (checkout/confirm/ is read-only and
+      // order-status no longer returns stripe_payment_intent_id), so we just poll order-status
+      // with the status token until `processed` is true or the order has `failed`.
+      const statusHeaders: Record<string, string> = statusToken ? { "X-Checkout-Status-Token": statusToken } : {};
 
-          if (statusData.processed) {
-            confirmed = true;
-          } else if (statusData.stripe_payment_intent_id) {
-            // Step 2: Confirm directly via Stripe API — no CLI or webhook needed
-            const confirmRes = await fetch(`${API_BASE}/api/v1/checkout/confirm/`, {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                order_ref: orderRef,
-                payment_intent_id: statusData.stripe_payment_intent_id,
-              }),
-            });
-            if (confirmRes.ok) {
-              const confirmData = await confirmRes.json();
-              if (confirmData.success) confirmed = true;
-            }
-          }
-        }
-      } catch { /* fall through to polling */ }
+      // Previous version (read the payment intent id from order-status, then called checkout/confirm/), kept for reference:
+      // try {
+      //   // Step 1: Get the payment intent ID stored on the order
+      //   const statusRes = await fetch(`${API_BASE}/api/v1/checkout/order-status/${orderRef}/`);
+      //   if (statusRes.ok) {
+      //     const statusData = await statusRes.json();
+
+      //     if (statusData.processed) {
+      //       confirmed = true;
+      //     } else if (statusData.stripe_payment_intent_id) {
+      //       // Step 2: Confirm directly via Stripe API — no CLI or webhook needed
+      //       const confirmRes = await fetch(`${API_BASE}/api/v1/checkout/confirm/`, {
+      //         method: "POST",
+      //         headers: { "Content-Type": "application/json" },
+      //         body: JSON.stringify({
+      //           order_ref: orderRef,
+      //           payment_intent_id: statusData.stripe_payment_intent_id,
+      //         }),
+      //       });
+      //       if (confirmRes.ok) {
+      //         const confirmData = await confirmRes.json();
+      //         if (confirmData.success) confirmed = true;
+      //       }
+      //     }
+      //   }
+      // } catch { /* fall through to polling */ }
 
       // Fallback — poll for webhook confirmation
       if (!confirmed) {
-        for (let i = 0; i < 8; i++) {
+        for (let i = 0; i < 15; i++) {
           try {
-            const res = await fetch(`${API_BASE}/api/v1/checkout/order-status/${orderRef}/`);
+            const res = await fetch(`${API_BASE}/api/v1/checkout/order-status/${orderRef}/`, { headers: statusHeaders });
             if (res.ok) {
               const d = await res.json();
               if (d.processed) { confirmed = true; break; }
@@ -884,6 +1062,17 @@ export default function CheckoutPage() {
         setShowOrderErrorPopup(true);
         return;
       }
+
+      // Never show a line as active from the checkout result: read sim_status from order-status.
+      try {
+        const sRes = await fetch(`${API_BASE}/api/v1/checkout/order-status/${orderRef}/`, { headers: statusHeaders });
+        if (sRes.ok) {
+          const sData = await sRes.json();
+          setSimNote(
+            sData?.sim_status === "needs_review" || sData?.sim_status === "manual" ? sData.sim_status : "",
+          );
+        }
+      } catch { /* leave the normal confirmation */ }
 
       // Order confirmed — freeze what was bought for the thank-you modal,
       // then empty the real cart (localStorage + header badge via context).
@@ -915,9 +1104,9 @@ export default function CheckoutPage() {
   // (avoids flashing "Your cart is empty" on a hard refresh of /checkout)
   if (!cartHydrated && !paidCart) {
     return (
-      <div className="min-h-screen dark:bg-gray-900 bg-gray-50 flex items-center justify-center">
+      <div className="flex min-h-screen items-center justify-center bg-gradient-to-b from-[#FFF5FA] to-gray-50">
         <div
-          className="h-8 w-8 animate-spin rounded-full border-4 border-red-500 border-t-transparent"
+          className="h-10 w-10 animate-spin rounded-full border-4 border-[#e6007e] border-t-transparent"
           role="status"
         >
           <span className="sr-only">Loading cart...</span>
@@ -928,90 +1117,268 @@ export default function CheckoutPage() {
 
   // ── Empty Cart ────────────────────────────────────────────────────────────
   if (cart.length === 0) {
+    const explore = [
+      { href: "/sim-only-plans", Icon: Smartphone, title: "SIM-only plans", text: "Flexible, great value UK plans." },
+      { href: "/devices", Icon: Smartphone, title: "Phones", text: "The latest smartphones on flexible terms." },
+      { href: "/devices", Icon: Headphones, title: "Accessories", text: "Essentials for your device, from cases to chargers." },
+      { href: "/business-sim-plans", Icon: Users, title: "Business SIMs", text: "Flexible, cost-effective mobile plans for businesses." },
+      { href: "/roaming-included-in-plans", Icon: Plane, title: "Roaming", text: "Stay connected abroad with simple roaming options." },
+      { href: "/top-up", Icon: Database, title: "Top-up plans", text: "Add credit and stay in control." },
+    ];
+    const reassurance = [
+      { Icon: Truck, title: "Fast UK delivery", text: "Get your SIM or device quickly, at no extra cost." },
+      { Icon: ArrowLeftRight, title: "Easy switching", text: "Keep your number in a few simple steps." },
+      { Icon: Headphones, title: "UK-based support", text: "Speak to our friendly UK team." },
+      { Icon: ShieldCheck, title: "Secure & trusted", text: "Your data and payments are protected." },
+    ];
     return (
-      <div className="min-h-screen dark:bg-gray-900 bg-gray-50 flex flex-col items-center justify-center px-4 py-16 text-center">
-        <div className="w-40 h-40 bg-red-50 dark:bg-red-900 rounded-full flex items-center justify-center mb-6">
-          <svg className="w-20 h-20 text-red-200" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-            <path
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              strokeWidth={1.5}
-              d="M3 3h2l.4 2M7 13h10l4-8H5.4M7 13L5.4 5M7 13l-2.293 2.293c-.63.63-.184 1.707.707 1.707H17m0 0a2 2 0 100 4 2 2 0 000-4zm-8 2a2 2 0 11-4 0 2 2 0 014 0z"
-            />
-          </svg>
+      <div className="bg-white px-4 pb-16 pt-10 sm:px-6">
+        <div className="mx-auto max-w-[1256px]">
+          {/* Empty state */}
+          <section className="rounded-[28px] border border-[#F8D5E5] bg-gradient-to-br from-[#FFF1F7] via-white to-[#FCE4EF] px-6 py-14 text-center shadow-sm sm:py-16">
+            <div className="mx-auto mb-6 flex h-36 w-36 items-center justify-center rounded-full bg-[#e6007e]/10">
+              <div className="flex h-24 w-24 items-center justify-center rounded-full bg-[#e6007e]/10">
+                <ShoppingCart className="h-12 w-12 text-[#E01C5B]" strokeWidth={1.8} />
+              </div>
+            </div>
+            <h1 className="text-4xl font-black text-[#0B3D2E] sm:text-5xl">Your cart is empty</h1>
+            <p className="mx-auto mt-4 max-w-[560px] text-base leading-7 text-gray-700">
+              You haven&apos;t added a plan or device to your cart yet. Browse our great value SIM plans, the latest phones and more.
+            </p>
+            <div className="mt-8 flex flex-col items-center justify-center gap-4 sm:flex-row">
+              <a
+                href="/sim-only-plans"
+                className="inline-flex min-w-[260px] items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#E01C5B] to-[#C2185B] px-6 py-4 text-base font-extrabold text-white shadow-[0_12px_28px_rgba(224,28,91,0.3)] transition hover:brightness-110"
+              >
+                Browse SIM plans <ChevronRight className="h-4 w-4" />
+              </a>
+              <a
+                href="/devices"
+                className="inline-flex min-w-[260px] items-center justify-center gap-2 rounded-xl border border-[#F0D5E0] bg-white px-6 py-4 text-base font-extrabold text-[#0B3D2E] transition hover:border-[#E01C5B]/50"
+              >
+                Shop devices <ChevronRight className="h-4 w-4" />
+              </a>
+            </div>
+          </section>
+
+          {/* Explore */}
+          <h2 className="mt-14 text-3xl font-black text-[#0B3D2E]">Explore Zoiko Mobile</h2>
+          <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-6">
+            {explore.map(({ href, Icon, title, text }) => (
+              <a
+                key={title}
+                href={href}
+                className="group flex flex-col rounded-2xl border border-gray-200 bg-white p-5 transition hover:border-[#E01C5B]/40 hover:shadow-md"
+              >
+                <Icon className="h-8 w-8 text-[#E01C5B]" strokeWidth={1.6} />
+                <span className="mt-5 flex items-center gap-1 text-lg font-extrabold text-[#0B3D2E]">
+                  {title} <ChevronRight className="h-4 w-4 text-[#E01C5B]" />
+                </span>
+                <span className="mt-2 text-sm leading-6 text-gray-600">{text}</span>
+              </a>
+            ))}
+          </div>
+
+          {/* Help */}
+          <section className="mt-8 flex flex-col gap-5 rounded-2xl bg-[#FCE6EF] p-6 lg:flex-row lg:items-center">
+            <div className="flex flex-1 items-center gap-5">
+              <span className="flex h-[72px] w-[72px] shrink-0 items-center justify-center rounded-2xl bg-[#0B3D2E] text-white">
+                <Headphones className="h-8 w-8" />
+              </span>
+              <div>
+                <h2 className="text-2xl font-black text-[#0B3D2E]">Need help? Talk to our UK team.</h2>
+                <p className="mt-1 text-sm leading-6 text-gray-700">
+                  Friendly, expert support for your plan, device, order or account &ndash; we&apos;re here to help.
+                </p>
+                <p className="mt-1 text-xs text-gray-600">Mon&ndash;Fri 08:00&ndash;20:00, Sat 09:00&ndash;17:00 (UK time)</p>
+              </div>
+            </div>
+            <div className="flex flex-col gap-3 sm:flex-row">
+              <a
+                href="tel:+442071646399"
+                className="inline-flex items-center gap-3 rounded-xl border border-[#F0D5E0] bg-white px-5 py-3 text-[#0B3D2E] transition hover:border-[#E01C5B]/50"
+              >
+                <Phone className="h-6 w-6 text-[#0B3D2E]" />
+                <span className="leading-tight">
+                  <span className="block text-xs text-gray-600">Call us</span>
+                  <span className="block text-lg font-extrabold">+44 207 164 6399</span>
+                </span>
+              </a>
+              <button
+                type="button"
+                onClick={openChat}
+                className="inline-flex items-center justify-center gap-2 rounded-xl border border-[#F0D5E0] bg-white px-7 py-3 text-lg font-extrabold text-[#0B3D2E] transition hover:border-[#E01C5B]/50"
+              >
+                <MessageCircle className="h-5 w-5" /> Live chat
+              </button>
+            </div>
+          </section>
+
+          {/* Reassurance */}
+          <section className="mt-6 grid grid-cols-1 gap-5 rounded-2xl bg-[#F1F4EA] p-6 sm:grid-cols-2 lg:grid-cols-4">
+            {reassurance.map(({ Icon, title, text }) => (
+              <div key={title} className="flex items-start gap-3">
+                <Icon className="mt-1 h-7 w-7 shrink-0 text-[#0B3D2E]" strokeWidth={1.6} />
+                <div>
+                  <div className="font-extrabold text-[#0B3D2E]">{title}</div>
+                  <div className="text-sm leading-6 text-gray-600">{text}</div>
+                </div>
+              </div>
+            ))}
+          </section>
         </div>
-        <h2 className="text-2xl font-bold dark:text-white text-gray-900 mb-2">Your cart is empty</h2>
-        <p className="text-gray-500 dark:text-gray-400 mb-8">Looks like you haven&apos;t added a plan yet.</p>
       </div>
     );
   }
 
   // ── Main Checkout ─────────────────────────────────────────────────────────
+  const itemCount = cart.reduce((n, i) => n + i.quantity, 0);
+
+  // Five-line limit: SIM plans (not phones/accessories) are the lines this basket adds.
+  const simPlanQty = cart.reduce((n, i) => (i._raw?.type === "product" ? n : n + i.quantity), 0);
+  // After a refusal, don't let the customer raise SIM quantities past what is allowed (the backend is the real check).
+  const simCap =
+    checkoutIssue?.code === "LINE_LIMIT_EXCEEDED" && checkoutIssue.remaining !== undefined
+      ? checkoutIssue.remaining
+      : checkoutIssue?.code === "GUEST_LINE_LIMIT_EXCEEDED" && checkoutIssue.limit !== undefined
+        ? checkoutIssue.limit
+        : null;
+  const limitIssueActive =
+    checkoutIssue?.code === "LINE_LIMIT_EXCEEDED" || checkoutIssue?.code === "GUEST_LINE_LIMIT_EXCEEDED";
+
   return (
-    <div className="min-h-screen dark:bg-gray-900 bg-gray-50">
-      <div className="max-w-6xl mx-auto px-4 py-8">
-        <div className="flex flex-col lg:flex-row gap-8">
+    <div className="min-h-screen bg-gradient-to-b from-[#FFF5FA] via-gray-50 to-gray-50 text-gray-900">
+      {/* ── Page header ── */}
+      <div className="border-b border-pink-100/70 bg-white/70 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-6 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.2em] text-[#e6007e]">
+              <Lock className="h-3.5 w-3.5" /> Secure checkout
+            </p>
+            <h1 className="mt-1 text-2xl font-black tracking-tight sm:text-3xl">Complete your order</h1>
+          </div>
+          <ol className="flex items-center gap-2 text-xs font-bold sm:text-sm" aria-label="Checkout steps">
+            {["Cart", "Details", "Payment"].map((step, i) => (
+              <li key={step} className="flex items-center gap-2">
+                <span
+                  className={`grid h-7 w-7 place-items-center rounded-full ${
+                    i === 0 ? "bg-emerald-500 text-white" : "bg-[#e6007e] text-white"
+                  }`}
+                >
+                  {i === 0 ? <Check className="h-4 w-4" strokeWidth={3} /> : i + 1}
+                </span>
+                <span className="text-gray-700">{step}</span>
+                {i < 2 && <span className="mx-1 h-px w-6 bg-gray-300 sm:w-10" />}
+              </li>
+            ))}
+          </ol>
+        </div>
+      </div>
+
+      <div className="mx-auto max-w-6xl px-4 py-8">
+        <div className="flex flex-col gap-8 lg:flex-row">
 
           {/* ── Left Column ── */}
-          <div className="flex-1 space-y-6">
+          <div className="min-w-0 flex-1 space-y-6">
 
             {/* Cart Items */}
-            <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-              <div className="px-6 py-4 border-b border-gray-100 flex items-center justify-between">
-                <h2 className="font-bold text-gray-900 dark:text-white">Your Items</h2>
-                <span className="text-xs text-gray-400 font-medium">{cart.length} item{cart.length !== 1 ? "s" : ""}</span>
+            <section
+              ref={cartSectionRef}
+              className="scroll-mt-24 overflow-hidden rounded-3xl border border-gray-100 bg-white shadow-[0_10px_40px_rgba(17,24,39,0.05)]"
+            >
+              <div className="flex items-center justify-between border-b border-gray-100 px-5 py-4 sm:px-6">
+                <h2 className="flex items-center gap-3 text-lg font-black">
+                  <span className="grid h-8 w-8 place-items-center rounded-xl bg-[#e6007e]/10 text-[#e6007e]">
+                    <ShoppingBag className="h-4 w-4" />
+                  </span>
+                  Your items
+                </h2>
+                <span className="rounded-full bg-gray-100 px-3 py-1 text-xs font-bold text-gray-600">
+                  {itemCount} item{itemCount !== 1 ? "s" : ""}
+                </span>
               </div>
-              <div className="divide-y divide-gray-50">
-                {cart.map((item) => (
-                  <div key={item.cartKey} className="px-6 py-4">
-                    <div className="flex items-start gap-4">
-                      {/* 📦 Plan Information */}
-                      <div className="flex-1 min-w-0">
-                        <p className="font-bold text-gray-900 dark:text-white text-lg leading-tight mb-1">
-                          {item.title}
-                        </p>
+              {isLoggedIn && simPlanQty > 0 && lineRoom !== null && (
+                <p className="border-b border-gray-100 bg-gray-50 px-5 py-2 text-xs text-gray-600 sm:px-6">
+                  {lineRoom > 0
+                    ? `You can add ${lineRoom} more line${lineRoom === 1 ? "" : "s"} to this account.`
+                    : "This account has reached its line limit."}
+                </p>
+              )}
+              <div className="divide-y divide-gray-100">
+                {cart.map((item) => {
+                  const isDevice = item._raw?.type === "product";
+                  return (
+                    <div
+                      key={item.cartKey}
+                      className={`flex gap-4 px-5 py-5 sm:px-6 ${
+                        limitIssueActive && !isDevice ? "bg-amber-50/60 ring-1 ring-inset ring-amber-200" : ""
+                      }`}
+                    >
+                      {/* Thumbnail */}
+                      <div className="grid h-16 w-16 shrink-0 place-items-center overflow-hidden rounded-2xl bg-gradient-to-br from-[#FFF0F8] to-white ring-1 ring-pink-100 sm:h-20 sm:w-20">
+                        {item.image ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img src={item.image} alt="" className="h-full w-full object-contain p-1.5" />
+                        ) : (
+                          <span className="grid h-10 w-10 place-items-center rounded-xl bg-gradient-to-br from-[#e6007e] to-[#A3157A] text-white shadow">
+                            {isDevice ? <Smartphone className="h-5 w-5" /> : <Signal className="h-5 w-5" />}
+                          </span>
+                        )}
+                      </div>
 
-                        <div className="flex flex-wrap items-center gap-3 mb-2">
-                          {/* 🏷️ Category */}
-                          {item.category && (
-                            <span className="bg-[#c61b7f]/10 text-[#c61b7f] text-xs font-bold px-2.5 py-1 rounded-md">
+                      {/* Plan / device information */}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-start justify-between gap-3">
+                          <p className="text-base font-black leading-tight sm:text-lg">{item.title}</p>
+                          <div className="shrink-0 text-right">
+                            <p className="text-lg font-black">£{(item.price * item.quantity).toFixed(2)}</p>
+                            {item.quantity > 1 && (
+                              <p className="text-xs text-gray-500">£{item.price.toFixed(2)} × {item.quantity}</p>
+                            )}
+                          </div>
+                        </div>
+
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                          {item.category && !isDevice && (
+                            <span className="rounded-full bg-[#e6007e]/10 px-2.5 py-1 text-[11px] font-bold text-[#C4006B]">
                               {item.category}
                             </span>
                           )}
-                          {/* 📶 SIM Type (eSIM / pSIM) */}
-                          <span className="bg-teal-50 text-teal-700 text-xs font-bold px-2.5 py-1 rounded-md flex items-center gap-1">
-                            <svg className="w-3 h-3" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M8 3h6l4 4v12a2 2 0 01-2 2H8a2 2 0 01-2-2V5a2 2 0 012-2z" />
-                              <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2.5} d="M9 13h6m-6 4h6m-6-8h2" />
-                            </svg>
-                            {item.simType}
-                          </span>
-                          {/* 📊 Data allowance */}
+                          {!isDevice && (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-teal-50 px-2.5 py-1 text-[11px] font-bold text-teal-700">
+                              {item.simTypeKey === "esim" ? <QrCode className="h-3 w-3" /> : <CreditCard className="h-3 w-3" />}
+                              {item.simType}
+                            </span>
+                          )}
                           {item.dataAllowance && (
-                            <span className="bg-blue-50 text-blue-700 text-xs font-bold px-2.5 py-1 rounded-md">
+                            <span className="rounded-full bg-blue-50 px-2.5 py-1 text-[11px] font-bold text-blue-700">
                               {item.dataAllowance}
                             </span>
                           )}
-                          {/* 🗓️ Duration */}
                           {item.duration && (
-                            <span className="text-xs text-gray-500 font-medium">
+                            <span className="inline-flex items-center gap-1 rounded-full bg-gray-100 px-2.5 py-1 text-[11px] font-bold text-gray-600">
+                              <CalendarDays className="h-3 w-3" />
                               {formatDuration(item.duration)}
                             </span>
                           )}
                         </div>
 
                         {/* Delivery method note */}
-                        <p className="text-xs text-gray-400 flex items-start gap-1">
-                          <svg className="w-3 h-3 mt-0.5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-                          </svg>
-                          {item.simTypeKey === "esim"
-                            ? "eSIM — activation instructions sent by email after purchase."
-                            : "Physical SIM — shipped to your address."}
+                        <p className="mt-2 flex items-start gap-1.5 text-xs text-gray-500">
+                          {item.simTypeKey === "esim" && !isDevice ? (
+                            <Mail className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-600" />
+                          ) : (
+                            <Truck className="mt-0.5 h-3.5 w-3.5 shrink-0 text-teal-600" />
+                          )}
+                          {isDevice
+                            ? "Shipped to your address."
+                            : item.simTypeKey === "esim"
+                              ? "eSIM — activation instructions sent by email after purchase."
+                              : "Physical SIM — shipped to your address."}
                         </p>
 
                         {(item._raw?.metadata as any)?.isSwitchAndSave && (
-                          <div className="mt-2 text-xs bg-pink-50 border border-pink-200 text-[#E01C5B] px-2.5 py-1.5 rounded-lg flex items-center gap-1.5">
+                          <div className="mt-2 flex items-center gap-1.5 rounded-xl border border-pink-200 bg-pink-50 px-3 py-2 text-xs text-[#E01C5B]">
                             <span className="font-bold">Switch request:</span>
                             <span>
                               {(item._raw?.metadata as any)?.switchRoute === "keep_pac"
@@ -1022,98 +1389,105 @@ export default function CheckoutPage() {
                             </span>
                           </div>
                         )}
-                      </div>
 
-                      {/* 💰 Price Display */}
-                      <div className="text-right shrink-0">
-                        <p className="font-bold dark:text-white text-lg">
-                          £{(item.price * item.quantity).toFixed(2)}
-                        </p>
-                        {item.quantity > 1 && (
-                          <p className="text-xs text-gray-400 mt-0.5">
-                            £{item.price.toFixed(2)} × {item.quantity}
-                          </p>
-                        )}
-                        {/* 🔢 Quantity stepper */}
-                        <div className="mt-2 inline-flex items-center rounded-lg border border-gray-200 dark:border-gray-700 overflow-hidden">
-                          <button
-                            type="button"
-                            onClick={() => handleQuantityChange(item.cartKey, item.quantity - 1)}
-                            disabled={loading || item.quantity <= 1}
-                            aria-label="Decrease quantity"
-                            className="px-2.5 py-1 text-base leading-none text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
-                          >
-                            −
-                          </button>
-                          <input
-                            type="number"
-                            min={1}
-                            value={item.quantity}
-                            disabled={loading}
-                            onChange={(e) => handleQuantityChange(item.cartKey, parseInt(e.target.value, 10))}
-                            className="w-10 py-1 text-center text-sm font-semibold bg-transparent text-gray-900 dark:text-white outline-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => handleQuantityChange(item.cartKey, item.quantity + 1)}
-                            disabled={loading}
-                            aria-label="Increase quantity"
-                            className="px-2.5 py-1 text-base leading-none text-gray-600 dark:text-gray-300 hover:bg-gray-100 dark:hover:bg-gray-700 disabled:opacity-40 transition-colors"
-                          >
-                            +
-                          </button>
-                        </div>
-                        <div>
+                        {/* Quantity + remove */}
+                        <div className="mt-3 flex items-center justify-between gap-3">
+                          <div className="inline-flex h-9 items-center overflow-hidden rounded-xl border-2 border-gray-200 bg-white">
+                            <button
+                              type="button"
+                              onClick={() => handleQuantityChange(item.cartKey, item.quantity - 1)}
+                              disabled={loading || item.quantity <= 1}
+                              aria-label="Decrease quantity"
+                              className="grid h-full w-9 place-items-center text-gray-600 transition hover:text-[#e6007e] disabled:cursor-not-allowed disabled:text-gray-300"
+                            >
+                              <Minus className="h-3.5 w-3.5" />
+                            </button>
+                            <input
+                              type="number"
+                              min={1}
+                              value={item.quantity}
+                              disabled={loading}
+                              aria-label="Quantity"
+                              onChange={(e) => handleQuantityChange(item.cartKey, parseInt(e.target.value, 10))}
+                              className="w-9 bg-transparent text-center text-sm font-bold outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => handleQuantityChange(item.cartKey, item.quantity + 1)}
+                              disabled={loading || (!isDevice && simCap !== null && simPlanQty >= simCap)}
+                              aria-label="Increase quantity"
+                              className="grid h-full w-9 place-items-center text-gray-600 transition hover:text-[#e6007e] disabled:text-gray-300"
+                            >
+                              <Plus className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
                           <button
                             onClick={() => handleRemove(item.cartKey)}
                             disabled={loading || !!paidCart}
-                            className="text-xs text-red-500 hover:underline mt-1"
+                            className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs font-bold text-gray-500 transition hover:bg-red-50 hover:text-red-600 disabled:opacity-50"
                           >
-                            Remove
+                            <Trash2 className="h-3.5 w-3.5" /> Remove
                           </button>
                         </div>
                       </div>
                     </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
-            </div>
+            </section>
 
             {/* Coupon (not available with the public sector discount) */}
             {hasPublicSectorDiscount ? (
-              <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 p-6">
-                <h2 className="font-bold text-gray-900 dark:text-white mb-2">Your verified discount is applied</h2>
-                <p className="text-sm text-gray-600 dark:text-gray-300">
-                  Coupons can&apos;t be used together with your public sector / student discount.
-                </p>
-              </div>
+              <section className="flex items-start gap-4 rounded-3xl border border-emerald-200 bg-emerald-50 p-5 sm:p-6">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-emerald-500 text-white">
+                  <BadgeCheck className="h-5 w-5" />
+                </span>
+                <div>
+                  <h2 className="font-black text-emerald-900">Your verified discount is applied</h2>
+                  <p className="mt-1 text-sm text-emerald-800">
+                    Coupons can&apos;t be used together with your public sector / student discount.
+                  </p>
+                </div>
+              </section>
             ) : (
-            <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 p-6">
-              <h2 className="font-bold text-gray-900 dark:text-white mb-4">Have a Coupon?</h2>
+            <section className="rounded-3xl border border-gray-100 bg-white p-5 shadow-[0_10px_40px_rgba(17,24,39,0.05)] sm:p-6">
+              <h2 className="mb-4 flex items-center gap-3 text-lg font-black">
+                <span className="grid h-8 w-8 place-items-center rounded-xl bg-[#e6007e]/10 text-[#e6007e]">
+                  <Ticket className="h-4 w-4" />
+                </span>
+                Have a coupon?
+              </h2>
               {showPromoHint && prefilledPromo && (
                 <div
                   role="status"
-                  className="mb-3 flex items-start gap-2 rounded-lg border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800 dark:border-green-700 dark:bg-green-900/30 dark:text-green-200"
+                  className="mb-3 flex items-start gap-2 rounded-xl border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-800"
                 >
                   <span aria-hidden="true">🎉</span>
                   <span>{prefilledPromo.hint}</span>
                 </div>
               )}
-              <div className="flex flex-col md:flex-row gap-2">
-                <input
-                  type="text"
-                  className={`flex-1 rounded-lg border px-3 py-2.5 text-sm outline-none focus:ring-2 focus:ring-red-300 ${
-                    showPromoHint ? "border-green-400 font-semibold tracking-wide" : "border-gray-200"
-                  }`}
-                  placeholder="Enter coupon code"
-                  value={coupon}
-                  onChange={(e) => setCoupon(e.target.value)}
-                  disabled={loading}
-                />
+              <div className="flex flex-col gap-2 sm:flex-row">
+                <div className="relative flex-1">
+                  <Ticket className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-gray-400" />
+                  <input
+                    type="text"
+                    className={`h-12 w-full rounded-xl border-2 pl-10 pr-3 text-sm font-semibold uppercase tracking-wider outline-none transition placeholder:font-normal placeholder:normal-case placeholder:tracking-normal focus:border-[#e6007e] focus:ring-4 focus:ring-[#e6007e]/10 ${
+                      discountData
+                        ? "border-emerald-400 bg-emerald-50/50"
+                        : showPromoHint
+                          ? "border-green-400"
+                          : "border-gray-200"
+                    }`}
+                    placeholder="Enter coupon code"
+                    value={coupon}
+                    onChange={(e) => setCoupon(e.target.value)}
+                    disabled={loading}
+                  />
+                </div>
                 <button
                   onClick={handleApplyCoupon}
                   disabled={loading}
-                  className="px-4 flex-row md:flex-col py-2.5 rounded-lg bg-[#10446c] hover:bg-[#0d3a5a] text-white text-sm font-semibold transition-colors disabled:opacity-50"
+                  className="h-12 rounded-xl bg-gray-900 px-6 text-sm font-bold text-white transition hover:bg-gray-800 disabled:opacity-50"
                 >
                   {loading ? "Applying…" : "Apply"}
                 </button>
@@ -1121,28 +1495,38 @@ export default function CheckoutPage() {
                   <button
                     onClick={handleCancelCoupon}
                     disabled={loading}
-                    className="px-4 flex-row md:flex-col py-2.5 rounded-lg border border-red-200 text-red-500 text-sm font-semibold hover:bg-red-50 transition-colors disabled:opacity-50"
+                    className="h-12 rounded-xl border-2 border-red-200 px-5 text-sm font-bold text-red-500 transition hover:bg-red-50 disabled:opacity-50"
                   >
                     Remove
                   </button>
                 )}
               </div>
               {couponMessage && (
-                <p className={`mt-2 text-sm ${discountData ? "text-green-600" : "text-red-500"}`}>
+                <p
+                  className={`mt-3 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-sm font-semibold ${
+                    discountData ? "bg-emerald-50 text-emerald-700" : "bg-red-50 text-red-600"
+                  }`}
+                >
+                  {discountData && <Check className="h-4 w-4" strokeWidth={3} />}
                   {couponMessage}
                 </p>
               )}
               {!isLoggedIn && (
-                <p className="mt-2 text-xs text-[#10446c] dark:text-gray-400">
+                <p className="mt-2 text-xs text-gray-500">
                   You need to be logged in to apply a coupon.
                 </p>
               )}
-            </div>
+            </section>
             )}
 
             {/* Billing Address */}
-            <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 p-6">
-              <h2 className="font-bold text-gray-900 dark:text-white mb-5">Billing Details</h2>
+            <section className="rounded-3xl border border-gray-100 bg-white p-5 shadow-[0_10px_40px_rgba(17,24,39,0.05)] sm:p-6">
+              <h2 className="mb-5 flex items-center gap-3 text-lg font-black">
+                <span className="grid h-8 w-8 place-items-center rounded-xl bg-[#e6007e]/10 text-[#e6007e]">
+                  <UserRound className="h-4 w-4" />
+                </span>
+                Billing details
+              </h2>
               <AddressForm
                 address={billingAddress}
                 setAddress={setBillingAddress}
@@ -1154,10 +1538,12 @@ export default function CheckoutPage() {
 
               {/* Shipping is required for physical SIMs, hidden for eSIM-only carts. */}
               {hasPhysicalSim ? (
-                <div className="mt-5 pt-5 border-t border-gray-100">
-                  <div className="flex items-center gap-2 mb-4">
-                    <h3 className="font-semibold text-gray-800 dark:text-gray-200">Shipping Address</h3>
-                    <span className="bg-teal-50 text-teal-700 text-xs font-bold px-2 py-0.5 rounded">
+                <div className="mt-6 border-t border-dashed border-gray-200 pt-6">
+                  <div className="mb-4 flex flex-wrap items-center gap-2">
+                    <h3 className="flex items-center gap-2 font-black text-gray-900">
+                      <Truck className="h-5 w-5 text-[#e6007e]" /> Shipping address
+                    </h3>
+                    <span className="rounded-full bg-teal-50 px-2.5 py-0.5 text-[11px] font-bold text-teal-700">
                       Required for physical SIM
                     </span>
                   </div>
@@ -1172,81 +1558,106 @@ export default function CheckoutPage() {
                   />
                 </div>
               ) : (
-                <p className="mt-5 pt-5 border-t border-gray-100 text-sm text-gray-500 dark:text-gray-400 flex items-center gap-2">
-                  <svg className="w-4 h-4 shrink-0 text-teal-600" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M3 8l7.89 5.26a2 2 0 002.22 0L21 8M5 19h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" />
-                  </svg>
+                <p className="mt-6 flex items-center gap-2 rounded-2xl bg-teal-50 px-4 py-3 text-sm font-medium text-teal-800">
+                  <Mail className="h-4 w-4 shrink-0" />
                   Your eSIM will be delivered by email — no shipping address needed.
                 </p>
               )}
-            </div>
+            </section>
           </div>
 
           {/* ── Right Column ── */}
-          <div className="w-full lg:w-96 space-y-6">
+          <div className="w-full space-y-6 lg:sticky lg:top-6 lg:w-[400px] lg:self-start">
 
             {/* Order Summary */}
-            <div className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 p-6">
-              <h2 className="font-bold text-gray-900 dark:text-white mb-4">Order Summary</h2>
+            <section className="overflow-hidden rounded-3xl border border-gray-100 bg-white shadow-[0_10px_40px_rgba(17,24,39,0.06)]">
+              <div className="bg-gradient-to-br from-[#12041A] via-[#3A0E52] to-[#e6007e] px-6 py-5 text-white">
+                <h2 className="text-lg font-black">Order summary</h2>
+                <p className="text-xs text-pink-100/80">{itemCount} item{itemCount !== 1 ? "s" : ""} in your order</p>
+              </div>
 
-              <div className="space-y-3">
+              <div className="space-y-3 p-6">
                 {cart.map((item) => (
-                  <div key={item.cartKey} className="flex items-start justify-between gap-2 text-sm">
+                  <div key={item.cartKey} className="flex items-start justify-between gap-3 text-sm">
                     <div className="min-w-0">
-                      <p className="font-medium text-gray-900 dark:text-white truncate">{item.title}</p>
-                      {item.quantity > 1 && (
-                        <span className="text-xs text-gray-500 dark:text-gray-400">
-                          £{item.price.toFixed(2)} × {item.quantity}
-                        </span>
-                      )}
-                      <span className="block text-xs text-teal-600 dark:text-teal-400 font-medium">
-                        {item.simType}
+                      <p className="truncate font-bold">{item.title}</p>
+                      <span className="block text-xs font-medium text-gray-500">
+                        {item._raw?.type === "product" ? "Device" : item.simType}
                         {item.dataAllowance ? ` · ${item.dataAllowance}` : ""}
                         {item.duration ? ` · ${formatDuration(item.duration)}` : ""}
+                        {item.quantity > 1 ? ` · £${item.price.toFixed(2)} × ${item.quantity}` : ""}
                       </span>
                     </div>
-                    <span className="font-semibold text-gray-900 dark:text-white shrink-0">
-                      £{(item.price * item.quantity).toFixed(2)}
-                    </span>
+                    <span className="shrink-0 font-bold">£{(item.price * item.quantity).toFixed(2)}</span>
                   </div>
                 ))}
-              </div>
 
-              {hasPublicSectorDiscount && (
-                <div className="flex justify-between text-sm mt-2">
-                  <span className="text-gray-500">Verified discount (included in prices above)</span>
-                  {psSaving > 0 && (
-                    <span className="font-medium text-green-600">You save £{psSaving.toFixed(2)}</span>
+                <div className="space-y-2 border-t border-dashed border-gray-200 pt-3">
+                  <div className="flex justify-between text-sm">
+                    <span className="text-gray-500">Subtotal</span>
+                    <span className="font-semibold">£{subtotal.toFixed(2)}</span>
+                  </div>
+
+                  {hasPublicSectorDiscount && (
+                    <div className="flex justify-between gap-3 text-sm">
+                      <span className="text-gray-500">Verified discount (included in prices above)</span>
+                      {psSaving > 0 && (
+                        <span className="shrink-0 font-semibold text-emerald-600">You save £{psSaving.toFixed(2)}</span>
+                      )}
+                    </div>
+                  )}
+
+                  {couponActive && discountData && (
+                    <div className="flex justify-between text-sm">
+                      <span className="inline-flex items-center gap-1.5 text-gray-500">
+                        <Ticket className="h-3.5 w-3.5 text-emerald-600" />
+                        Discount (
+                        {discountData.type === "percentage"
+                          ? formatDiscount(discountData.discount) + "%"
+                          : "£" + formatDiscount(discountData.discount)}
+                        )
+                      </span>
+                      <span className="font-semibold text-emerald-600">
+                        −£{discountAmount.toFixed(2)}
+                      </span>
+                    </div>
                   )}
                 </div>
-              )}
 
-              {couponActive && discountData && (
-                <div className="flex justify-between text-sm mt-2">
-                  <span className="text-gray-500">
-                    Discount (
-                    {discountData.type === "percentage"
-                      ? formatDiscount(discountData.discount) + "%"
-                      : "£" + formatDiscount(discountData.discount)}
-                    )
-                  </span>
-                  <span className="font-medium text-green-600">
-                    −£{discountAmount.toFixed(2)}
-                  </span>
+                <div className="flex items-end justify-between rounded-2xl bg-[#FFF5FA] px-4 py-3">
+                  <span className="font-bold">Total</span>
+                  <span className="text-2xl font-black text-[#e6007e]">£{total.toFixed(2)}</span>
                 </div>
-              )}
-
-              <div className="flex justify-between font-bold text-base mt-4 pt-4 border-t border-gray-100">
-                <span>Total</span>
-                <span className="text-red-500">£{total.toFixed(2)}</span>
+                <p className="text-center text-[11px] text-gray-400">Prices include VAT</p>
               </div>
-            </div>
+            </section>
+
+            {/* Guest with an eSIM in the basket: ask for a login before they reach payment */}
+            {guestHasEsim && !(checkoutIssue?.code === "LOGIN_REQUIRED" && checkoutIssue.reason === "esim") && (
+              <div role="alert" className="rounded-3xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
+                <p className="font-semibold">Log in or create an account to continue with eSIM</p>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <a
+                    href="/login?next=/checkout"
+                    className="rounded-xl bg-[#e6007e] px-4 py-2 text-xs font-bold text-white hover:bg-[#C4006B]"
+                  >
+                    Log in
+                  </a>
+                  <a
+                    href="/login?tab=register&next=/checkout"
+                    className="rounded-xl border border-[#e6007e] px-4 py-2 text-xs font-bold text-[#e6007e] hover:bg-pink-50"
+                  >
+                    Create account
+                  </a>
+                </div>
+              </div>
+            )}
 
             {/* Checkout problems reported by the server (prices, eligibility, availability) */}
-            {checkoutIssue && checkoutIssue.code !== "LOGIN_REQUIRED" && (
+            {checkoutIssue && (checkoutIssue.code !== "LOGIN_REQUIRED" || checkoutIssue.reason === "esim") && (
               <div
                 role="alert"
-                className="rounded-2xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-900/20 dark:text-amber-100"
+                className="rounded-3xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900"
               >
                 <p className="font-semibold">{checkoutIssue.message}</p>
 
@@ -1258,10 +1669,52 @@ export default function CheckoutPage() {
                     <button
                       type="button"
                       onClick={acceptServerPrices}
-                      className="rounded-lg bg-red-500 px-4 py-2 text-xs font-semibold text-white hover:bg-red-600"
+                      className="rounded-xl bg-[#e6007e] px-4 py-2 text-xs font-bold text-white hover:bg-[#C4006B]"
                     >
                       Update my order and continue
                     </button>
+                  </div>
+                )}
+
+                {/* Five-line limit: the customer edits the basket; we never remove items for them */}
+                {(checkoutIssue.code === "LINE_LIMIT_EXCEEDED" || checkoutIssue.code === "GUEST_LINE_LIMIT_EXCEEDED") && (
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    {!(checkoutIssue.code === "LINE_LIMIT_EXCEEDED" && checkoutIssue.remaining === 0) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          cartSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" })
+                        }
+                        className="rounded-xl bg-[#e6007e] px-4 py-2 text-xs font-bold text-white hover:bg-[#C4006B]"
+                      >
+                        Edit basket
+                      </button>
+                    )}
+                    {checkoutIssue.code === "LINE_LIMIT_EXCEEDED" && checkoutIssue.remaining === 0 && (
+                      <a
+                        href="/dashboard/support"
+                        className="rounded-xl bg-[#e6007e] px-4 py-2 text-xs font-bold text-white hover:bg-[#C4006B]"
+                      >
+                        Contact support
+                      </a>
+                    )}
+                  </div>
+                )}
+
+                {checkoutIssue.code === "LOGIN_REQUIRED" && checkoutIssue.reason === "esim" && (
+                  <div className="mt-3 flex flex-wrap items-center gap-2">
+                    <a
+                      href="/login?next=/checkout"
+                      className="rounded-xl bg-[#e6007e] px-4 py-2 text-xs font-bold text-white hover:bg-[#C4006B]"
+                    >
+                      Log in
+                    </a>
+                    <a
+                      href="/login?tab=register&next=/checkout"
+                      className="rounded-xl border border-[#e6007e] px-4 py-2 text-xs font-bold text-[#e6007e] hover:bg-pink-50"
+                    >
+                      Create account
+                    </a>
                   </div>
                 )}
 
@@ -1270,7 +1723,7 @@ export default function CheckoutPage() {
                     <button
                       type="button"
                       onClick={() => handleRemove(checkoutIssue.item!)}
-                      className="mt-2 rounded-lg bg-red-500 px-4 py-2 text-xs font-semibold text-white hover:bg-red-600"
+                      className="mt-2 rounded-xl bg-[#e6007e] px-4 py-2 text-xs font-bold text-white hover:bg-[#C4006B]"
                     >
                       Remove this item
                     </button>
@@ -1279,19 +1732,85 @@ export default function CheckoutPage() {
             )}
 
             {/* Payment */}
-            <div
+            <section
               ref={paymentCardRef}
-              className="bg-white dark:bg-gray-800 rounded-2xl shadow-sm border border-gray-100 dark:border-gray-700 p-6"
+              className="rounded-3xl border border-gray-100 bg-white p-6 shadow-[0_10px_40px_rgba(17,24,39,0.06)]"
             >
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="font-bold text-gray-900 dark:text-white">Payment Method</h2>
-                <div className="flex items-center gap-1.5 text-xs text-gray-500">
-                  <ShieldCheck className="w-4 h-4 text-emerald-500" />
+              <div className="mb-5 flex items-center justify-between gap-3">
+                <h2 className="flex items-center gap-3 text-lg font-black">
+                  <span className="grid h-8 w-8 place-items-center rounded-xl bg-[#e6007e]/10 text-[#e6007e]">
+                    <CreditCard className="h-4 w-4" />
+                  </span>
+                  Payment
+                </h2>
+                <div className="flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-700">
+                  <ShieldCheck className="h-3.5 w-3.5" />
                   <span>Stripe Secure 256-bit</span>
                 </div>
               </div>
 
-              {clientSecret ? (
+              {savedEnabled && savedList && savedList.payment_methods.length > 0 && (
+                <div className="mb-4 flex flex-col gap-2" role="radiogroup" aria-label="Choose how to pay">
+                  {savedList.payment_methods.map((c) => (
+                    <label
+                      key={c.id}
+                      className={`flex items-center gap-3 rounded-2xl border-2 px-3.5 py-3 text-sm transition ${
+                        c.expired ? "cursor-not-allowed opacity-50" : "cursor-pointer"
+                      } ${
+                        payChoice === c.id
+                          ? "border-[#e6007e] bg-[#FFF0F8]"
+                          : "border-gray-200 hover:border-pink-200"
+                      }`}
+                    >
+                      <input
+                        type="radio"
+                        name="pay-choice"
+                        checked={payChoice === c.id}
+                        disabled={c.expired || loading}
+                        onChange={() => {
+                          setClientSecret("");
+                          setPayChoice(c.id);
+                        }}
+                        className="accent-[#e6007e]"
+                      />
+                      <span className="font-semibold">
+                        {cardBrandLabel(c.brand)} •••• {c.last4}
+                      </span>
+                      <span className="text-xs text-gray-500">Expires {cardExpiryLabel(c)}</span>
+                      {c.is_default && <span className="ml-auto text-[11px] font-semibold text-emerald-600">Default</span>}
+                      {c.expired && <span className="ml-auto text-[11px] font-semibold text-red-500">Expired</span>}
+                    </label>
+                  ))}
+                  <label
+                    className={`flex cursor-pointer items-center gap-3 rounded-2xl border-2 px-3.5 py-3 text-sm transition ${
+                      payChoice === "new" ? "border-[#e6007e] bg-[#FFF0F8]" : "border-gray-200 hover:border-pink-200"
+                    }`}
+                  >
+                    <input
+                      type="radio"
+                      name="pay-choice"
+                      checked={payChoice === "new"}
+                      disabled={loading}
+                      onChange={() => {
+                        setClientSecret("");
+                        setPayChoice("new");
+                      }}
+                      className="accent-[#e6007e]"
+                    />
+                    <span className="font-semibold">Use a new card</span>
+                  </label>
+                </div>
+              )}
+
+              {usingSavedId ? (
+                clientSecret ? (
+                  <p className="rounded-2xl bg-gray-50 p-4 text-sm text-gray-600">
+                    Your saved card will be charged £{total.toFixed(2)} when you press Pay. Your bank may ask you to confirm.
+                  </p>
+                ) : (
+                  <div className="flex items-center justify-center gap-2 py-6 text-sm text-gray-400">Preparing your payment…</div>
+                )
+              ) : clientSecret ? (
                 <Elements
                   key={`${clientSecret}-${isDark ? "dark" : "light"}`}
                   stripe={stripePromise}
@@ -1300,40 +1819,55 @@ export default function CheckoutPage() {
                   <StripePaymentForm ref={stripeFormRef} />
                 </Elements>
               ) : (
-                <div className="flex items-center justify-center py-6 gap-2 text-sm text-gray-400">
-                  <svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
-                    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-                    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-                  </svg>
-                  Loading payment form…
+                <div className="space-y-3 py-2" aria-label="Loading payment form">
+                  <div className="h-11 animate-pulse rounded-xl bg-gray-100" />
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="h-11 animate-pulse rounded-xl bg-gray-100" />
+                    <div className="h-11 animate-pulse rounded-xl bg-gray-100" />
+                  </div>
+                  <p className="text-center text-xs text-gray-400">Loading secure payment form…</p>
                 </div>
               )}
 
-              <label className="flex items-start gap-2.5 mt-5 cursor-pointer">
+              {savedEnabled && !usingSavedId && savedList?.can_add && savedList.consent && (
+                <label className="mt-4 flex cursor-pointer items-start gap-2.5">
+                  <input
+                    type="checkbox"
+                    checked={saveCardTick}
+                    onChange={(e) => {
+                      setClientSecret("");
+                      setSaveCardTick(e.target.checked);
+                    }}
+                    disabled={loading}
+                    className="mt-0.5 h-4 w-4 accent-[#e6007e]"
+                  />
+                  <span className="text-sm text-gray-600">{savedList.consent.text}</span>
+                </label>
+              )}
+
+              <label className="mt-5 flex cursor-pointer items-start gap-2.5 rounded-2xl bg-gray-50 p-3.5">
                 <input
                   type="checkbox"
                   checked={agreeTerms}
                   onChange={(e) => setAgreeTerms(e.target.checked)}
                   disabled={loading}
-                  className="w-4 h-4 mt-0.5 accent-red-500"
+                  className="mt-0.5 h-4 w-4 accent-[#e6007e]"
                 />
-                <span className="text-sm text-gray-600 dark:text-gray-400">
+                <span className="text-sm text-gray-600">
                   I have read and agree to the website{" "}
-                  <a href="/terms-and-conditions" className="text-red-500 hover:underline">
+                  <a href="/terms-and-conditions" className="font-semibold text-[#e6007e] hover:underline">
                     terms and conditions
                   </a>
                   .
                 </span>
               </label>
 
-              {!isLoggedIn && (
-                <p className="mt-4 text-xs text-center text-[#10446c] dark:text-gray-400">
-                  You need to be logged in to place an order.{" "}
+              {loginRequiredToPay && (
+                <p className="mt-4 rounded-xl bg-amber-50 px-3 py-2 text-center text-xs text-amber-800">
+                  You need to be logged in to place this order.{" "}
                   <a
-                    href={`/login?redirect=${encodeURIComponent(
-                      typeof window !== "undefined" ? window.location.href : "/checkout"
-                    )}`}
-                    className="text-red-500 hover:underline font-semibold"
+                    href="/login?next=/checkout"
+                    className="font-bold text-[#e6007e] hover:underline"
                   >
                     Log in
                   </a>
@@ -1343,21 +1877,28 @@ export default function CheckoutPage() {
               <button
                 onClick={handlePlaceOrderStripe}
                 disabled={loading || !clientSecret}
-                className="w-full mt-5 py-3.5 rounded-xl bg-[#10446c] hover:bg-[#0d3a5a] text-white font-bold text-sm transition-colors disabled:opacity-50 flex items-center justify-center gap-2"
+                className="mt-5 flex h-14 w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#e6007e] to-[#A3157A] text-base font-extrabold text-white shadow-[0_12px_28px_rgba(230,0,126,0.35)] transition hover:scale-[1.01] hover:shadow-[0_16px_34px_rgba(230,0,126,0.45)] active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:scale-100"
               >
                 {loading ? (
                   <>
-                    <svg className="w-4 h-4 animate-spin" fill="none" viewBox="0 0 24 24">
+                    <svg className="h-4 w-4 animate-spin" fill="none" viewBox="0 0 24 24">
                       <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
                       <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
                     </svg>
                     Processing payment…
                   </>
                 ) : (
-                  `Pay £${total.toFixed(2)}`
+                  <>
+                    <Lock className="h-4 w-4" />
+                    {`Pay £${total.toFixed(2)}`}
+                  </>
                 )}
               </button>
-            </div>
+
+              <p className="mt-3 flex items-center justify-center gap-1.5 text-[11px] text-gray-400">
+                <Lock className="h-3 w-3" /> Payments are encrypted and processed securely by Stripe
+              </p>
+            </section>
           </div>
         </div>
       </div>
@@ -1440,7 +1981,7 @@ export default function CheckoutPage() {
           if (isSwitchOrder && orderRef) {
             window.location.href = `/switch-and-save?step=5&ref=${orderRef}`;
           } else {
-            window.location.href = "/dashboard";
+            window.location.href = isLoggedIn ? "/dashboard" : "/";
           }
         }}
         title=""
@@ -1455,8 +1996,16 @@ export default function CheckoutPage() {
             </div>
           </div>
 
-          <h2 className="text-2xl font-bold text-gray-900 mb-1">Order Placed! 🎉</h2>
-          <p className="text-sm font-medium text-green-600 mb-4">Payment successful</p>
+          <h2 className="text-2xl font-bold text-gray-900 mb-1">
+            {simNote === "manual" ? "Order update" : needsReview ? "Payment received" : "Order Placed! 🎉"}
+          </h2>
+          <p className="text-sm font-medium text-green-600 mb-4">
+            {simNote === "manual"
+              ? "Our team has handled this order. Please check your email or contact support."
+              : needsReview
+                ? "Thanks, we've received your payment. Our team is reviewing your order and will contact you shortly."
+                : "Payment successful"}
+          </p>
 
           <div className="border-t border-gray-100 my-4" />
 
@@ -1488,12 +2037,12 @@ export default function CheckoutPage() {
               if (isSwitchOrder && orderRef) {
                 window.location.href = `/switch-and-save?step=5&ref=${orderRef}`;
               } else {
-                window.location.href = "/dashboard";
+                window.location.href = isLoggedIn ? "/dashboard" : "/";
               }
             }}
             className="w-full py-3 rounded-xl bg-gradient-to-r from-red-500 to-rose-500 hover:from-red-600 hover:to-rose-600 text-white font-bold text-sm transition-all shadow-md hover:shadow-lg mb-2"
           >
-            {isSwitchOrder ? "Track Your Switch & SIM →" : "Go to Dashboard →"}
+            {isSwitchOrder ? "Track Your Switch & SIM →" : isLoggedIn ? "Go to Dashboard →" : "Back to Home →"}
           </button>
           <button
             onClick={() => {

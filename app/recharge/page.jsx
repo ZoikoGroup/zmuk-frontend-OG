@@ -119,7 +119,10 @@ export default function RechargePage() {
 
     try {
       const data = await validatePhone(value.trim());
-      if (data.success) {
+      // CT-004 security hold (guide §7A): show `message` as sent, no plans, no pay button, and never say why.
+      if (data.code === "SECURITY_HOLD") {
+        setValidateError(data.message || "We can't process a recharge for this number online.");
+      } else if (data.success) {
         setSim(data.sim);
       } else {
         setValidateError(data.message || "Could not validate this number.");
@@ -211,9 +214,12 @@ export default function RechargePage() {
         setPaying(false);
       }
     } catch (err) {
+      // 409 SECURITY_HOLD: no payment was started. `message` is already in err.message; stop here.
       setPayError(
         err instanceof RechargeAPIError
-          ? err.message
+          ? err.data?.code === "SECURITY_HOLD" && err.data?.message
+            ? err.data.message
+            : err.message
           : "Payment could not be started. Please try again."
       );
       setPaying(false);
@@ -439,7 +445,7 @@ export default function RechargePage() {
                 Topping up doesn&rsquo;t change your plan. To choose a new one,
                 see all SIM-only plans.
               </p>
-              <Link href="/plans" className={styles.textLink}>
+              <Link href="/sim-only-plans" className={styles.textLink}>
                 Explore all SIM-only plans ›
               </Link>
             </div>

@@ -49,13 +49,11 @@ import {
 } from "../../services/simOrderHistoryApi";
 import {
   BoosterModal,
-  ReportActivityModal,
+  // ReportActivityModal, // replaced by LostStolenModal (real report, CT-004)
   ComparePlansModal,
 } from "../components/DashboardModals";
+import { IncidentBanners, LostStolenModal } from "../components/LostStolen";
 
-// Real BeQuick API Helper
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-import beQuick from "../../utils/dasdbeQuickApi";
 import {
   getFallbackUserLine,
   getBoosterSummary,
@@ -63,6 +61,7 @@ import {
 } from "../../utils/dashboardSync";
 
 import { validateUkPostcode, validateName, validateImeiOrEid } from "../../utils/validators";
+import { StatusPill } from "../components/LineStatusPill";
 
 export interface SimHistoryEvent {
   id: string;
@@ -85,95 +84,6 @@ export interface SimLineRecord {
   isPrimary: boolean;
   deviceModel: string | null;
   historyEvents: SimHistoryEvent[];
-}
-
-// ── Dynamic Formatters ──
-function formatUkNumber(mdn?: string | number): string {
-  if (!mdn) return "Pending number";
-  let s = String(mdn).replace(/\D/g, "");
-  if (s.startsWith("44")) s = "0" + s.slice(2);
-  if (s.length === 10 && !s.startsWith("0")) s = "0" + s;
-  if (s.length === 11 && s.startsWith("0")) {
-    return `${s.slice(0, 5)} ${s.slice(5)}`;
-  }
-  return String(mdn);
-}
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function isEsimLine(line: any): boolean {
-  return (
-    line.is_esim === true ||
-    line.is_esim === "true" ||
-    line.is_esim === 1 ||
-    line.is_esim === "1" ||
-    (typeof line.sim_type === "string" && line.sim_type.toLowerCase() === "esim")
-  );
-}
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function isPrimaryLine(line: any): boolean {
-  return (
-    line.primary === true ||
-    line.primary === "true" ||
-    line.primary === 1 ||
-    line.primary === "1"
-  );
-}
-
-function niceStatus(status?: string): string {
-  switch ((status || "").toLowerCase()) {
-    case "active":
-      return "Active";
-    case "inactive":
-    case "paused":
-    case "suspended":
-      return "Paused";
-    case "cancelled":
-    case "terminated":
-      return "Inactive";
-    case "draft":
-    case "pending":
-      return "Pending";
-    default:
-      return status ? status.charAt(0).toUpperCase() + status.slice(1) : "Active";
-  }
-}
-
-function maskIccid(raw?: string | number): string {
-  if (!raw) return "•••• •••• •••• —";
-  const digits = String(raw).replace(/\D/g, "");
-  if (digits.length >= 4) {
-    return `•••• •••• •••• ${digits.slice(-4)}`;
-  }
-  return `•••• •••• •••• ${digits}`;
-}
-
-function maskEid(raw?: string | number, fallbackId?: string): string {
-  if (raw) {
-    const digits = String(raw).replace(/\D/g, "");
-    if (digits.length >= 4) return `•••• ${digits.slice(-4)}`;
-  }
-  if (fallbackId) {
-    const digits = String(fallbackId).replace(/\D/g, "");
-    if (digits.length >= 4) return `•••• ${digits.slice(-4)}`;
-  }
-  return "•••• —";
-}
-
-function formatUkDateTime(dateInput?: string | Date, offsetMinutes = 0): string {
-  const base = dateInput ? new Date(dateInput) : new Date();
-  const valid = !isNaN(base.getTime()) ? base : new Date();
-  const adjusted = new Date(valid.getTime() + offsetMinutes * 60 * 1000);
-  const datePart = adjusted.toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "short",
-    year: "numeric",
-  });
-  const timePart = adjusted.toLocaleTimeString("en-GB", {
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-  return `${datePart}, ${timePart}`;
 }
 
 export default function SimAndEsimPage() {
@@ -217,16 +127,6 @@ export default function SimAndEsimPage() {
     esim: SimEsimDetails;
     orderRef?: string;
   } | null>(null);
-  const [copiedKey, setCopiedKey] = useState<string | null>(null);
-  const [revealCode, setRevealCode] = useState<boolean>(false);
-
-  const handleCopyEsim = (text: string, key: string) => {
-    if (typeof navigator !== "undefined" && navigator.clipboard) {
-      navigator.clipboard.writeText(text);
-      setCopiedKey(key);
-      setTimeout(() => setCopiedKey(null), 2000);
-    }
-  };
 
   const loadSimOrders = useCallback(async () => {
     setIsOrdersLoading(true);
@@ -271,6 +171,8 @@ export default function SimAndEsimPage() {
     postcode?: string;
   }>({});
   const [isOrderingPsim, setIsOrderingPsim] = useState<boolean>(false);
+
+  const [incidentRefresh, setIncidentRefresh] = useState<number>(0);
 
   const [pauseLineModalOpen, setPauseLineModalOpen] = useState<boolean>(false);
   const [pauseDuration, setPauseDuration] = useState<string>("30");
@@ -321,7 +223,7 @@ export default function SimAndEsimPage() {
     setTimeout(() => setCopiedField(null), 2000);
   };
 
-  // ── Fetch 100% Dynamic SIM & Line Data from Django & BeQuick APIs ──
+  // ── Fetch 100% Dynamic SIM & Line Data from the Django API ──
   const loadSimData = useCallback(async () => {
     setIsLoading(true);
     try {
@@ -361,9 +263,8 @@ export default function SimAndEsimPage() {
 
       const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
       let foundSubscriberId: string | number | null = userData?.subscriber_id || null;
-      let latestOrderRef = "";
 
-      // 1. Query Django bqorders for subscriber_id & order reference
+      // 1. Query Django bqorders for subscriber_id
       if (token && email) {
         try {
           const res = await fetch(`${API_BASE}/api/v1/bqorders/by-user/`, {
@@ -378,14 +279,11 @@ export default function SimAndEsimPage() {
             const data = await res.json();
             // eslint-disable-next-line @typescript-eslint/no-explicit-any
             const userGroups = (data.groups?.[email] || {}) as Record<string, any[]>;
-            for (const [orderKey, entries] of Object.entries(userGroups)) {
+            for (const [, entries] of Object.entries(userGroups)) {
               const entry = entries?.[0];
               if (!entry) continue;
               if (!foundSubscriberId && entry.subscriber_id) {
                 foundSubscriberId = entry.subscriber_id;
-              }
-              if (!latestOrderRef && (entry.order_id || orderKey)) {
-                latestOrderRef = `ZM-ORD-${entry.order_id || orderKey}`;
               }
             }
           }
@@ -394,186 +292,13 @@ export default function SimAndEsimPage() {
         }
       }
 
-      // 2. Query BeQuick subscriber by email if not found in Django
-      if (!foundSubscriberId && email) {
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const subRes = (await beQuick.getSubscriberByEmail(email)) as any;
-          if (subRes && subRes.subscriber_id) {
-            foundSubscriberId = subRes.subscriber_id;
-          }
-        } catch (e) {
-          console.warn("Could not query BeQuick subscriber:", e);
-        }
-      }
-
-      // 3. Fetch subscriber details & live lines
       if (foundSubscriberId) {
         setSubscriberId(foundSubscriberId);
-
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const subDetails = (await beQuick.getSubscriberDetails(foundSubscriberId)) as any;
-          const subObj =
-            subDetails?.subscriber || subDetails?.subscribers?.[0] || subDetails;
-          if (subObj) {
-            const bqName = [subObj.first_name, subObj.last_name]
-              .filter(Boolean)
-              .join(" ")
-              .trim();
-            if (bqName) setUserName(bqName);
-          }
-        } catch {}
-
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const bqLines = ((await beQuick.getUserLines(foundSubscriberId)) || []) as any[];
-          if (bqLines && bqLines.length > 0) {
-            const loadedLines: SimLineRecord[] = await Promise.all(
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              bqLines.map(async (line: any, idx: number) => {
-                const lineId = String(line.id);
-                let planName = line.device_name || line.plan_name || "Zoiko Mobile Plan";
-                let renewDate = "Monthly";
-                const simType: "eSIM" | "Physical SIM" = isEsimLine(line)
-                  ? "eSIM"
-                  : "Physical SIM";
-                const status = niceStatus(line.status);
-                const simStatusLabel =
-                  status === "Active"
-                    ? "SIM active"
-                    : status === "Paused"
-                    ? "SIM paused"
-                    : `SIM ${status.toLowerCase()}`;
-
-                let rawIccid = line.iccid || line.sim_iccid || "";
-                let rawEid = line.eid || line.esim_eid || "";
-                let rawActivatedAt = line.activated_at || line.created_at || "";
-                const rawCreatedAt = line.created_at || line.activated_at || "";
-
-                try {
-                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                  const details = (await beQuick.getPlanDetails(line.id, true)) as any;
-                  const currentPlan = details?.current_plans?.[0];
-                  if (currentPlan?.name) {
-                    planName = currentPlan.name;
-                  }
-                  if (details?.service_period?.end_at) {
-                    renewDate = new Date(
-                      details.service_period.end_at
-                    ).toLocaleDateString("en-GB", {
-                      day: "numeric",
-                      month: "short",
-                    });
-                  }
-                  if (!rawActivatedAt && details?.service_period?.start_at) {
-                    rawActivatedAt = details.service_period.start_at;
-                  }
-                  if (!rawIccid && (details?.iccid || details?.line?.iccid)) {
-                    rawIccid = details?.iccid || details?.line?.iccid;
-                  }
-                  if (!rawEid && (details?.eid || details?.line?.eid)) {
-                    rawEid = details?.eid || details?.line?.eid;
-                  }
-                } catch (e) {
-                  console.warn("Could not fetch plan details for SIM page:", line.id, e);
-                }
-
-                const actDateObj = rawActivatedAt ? new Date(rawActivatedAt) : now;
-                const ordDateObj = rawCreatedAt
-                  ? new Date(rawCreatedAt)
-                  : new Date(actDateObj.getTime() - 3 * 24 * 60 * 60 * 1000);
-
-                const activatedAtLabel = `${formatUkDateTime(actDateObj)} BST`;
-                const orderCode = latestOrderRef || `ZM-ORD-${lineId}`;
-
-                const historyEvents: SimHistoryEvent[] = [
-                  {
-                    id: "act-confirmed",
-                    title: "Activation confirmed",
-                    subtitle: `${formatUkDateTime(actDateObj, 0)} · Network partner`,
-                  },
-                  {
-                    id: "act-offered",
-                    title: "Activation offered",
-                    subtitle: `${formatUkDateTime(actDateObj, -5)} · Zoiko`,
-                  },
-                  {
-                    id: "profile-setup",
-                    title:
-                      simType === "eSIM" ? "eSIM profile set up" : "SIM card provisioned",
-                    subtitle: `${formatUkDateTime(actDateObj, -9)} · Network partner`,
-                  },
-                  {
-                    id: "port-or-assign",
-                    title: "Number assigned on Zoiko",
-                    subtitle: `${formatUkDateTime(
-                      new Date(actDateObj.getTime() - 2 * 24 * 60 * 60 * 1000),
-                      0
-                    )} · Network partner · ZM-LINE-${lineId}`,
-                  },
-                  {
-                    id: "id-verified",
-                    title: "Identity verified",
-                    subtitle: `${formatUkDateTime(ordDateObj, 8)} · Zoiko`,
-                  },
-                  {
-                    id: "order-created",
-                    title: "Order created",
-                    subtitle: `${formatUkDateTime(ordDateObj, 0)} · Zoiko · ${orderCode}`,
-                  },
-                ];
-
-                const detectedDevice =
-                  line.manufacturer && line.model
-                    ? `${line.manufacturer} ${line.model}`
-                    : null;
-
-                return {
-                  id: lineId,
-                  number: formatUkNumber(line.mdn),
-                  planName,
-                  simType,
-                  status,
-                  simStatusLabel,
-                  renewDate,
-                  iccidMasked: maskIccid(rawIccid || line.mdn || lineId),
-                  eidMasked:
-                    simType === "eSIM"
-                      ? maskEid(rawEid, lineId)
-                      : "Not applicable (Physical SIM)",
-                  networkLabel: "5G eligible on your plan",
-                  activatedAtLabel,
-                  isPrimary: isPrimaryLine(line) || idx === 0,
-                  deviceModel: detectedDevice,
-                  historyEvents,
-                };
-              })
-            );
-
-            setLines(loadedLines);
-            setUnreadNotifications(1);
-
-            let initialId = "";
-            if (typeof window !== "undefined") {
-              const params = new URLSearchParams(window.location.search);
-              const qLineId = params.get("lineId");
-              if (qLineId && loadedLines.some((l) => l.id === qLineId)) {
-                initialId = qLineId;
-              }
-            }
-            if (!initialId) {
-              const primary = loadedLines.find((l) => l.isPrimary) || loadedLines[0];
-              if (primary) initialId = primary.id;
-            }
-            setSelectedLineId(initialId);
-          }
-        } catch (e) {
-          console.warn("Error fetching user lines for SIM page:", e);
-        }
       }
 
-      // If no BeQuick telecom lines were returned, check fallback
+      // There is no made-up fallback line any more: with no real lines the page shows "No active SIM".
+      /* Old fallback (invented an active eSIM with a fake ICCID and activation date from the saved phone number), kept for reference:
+      // If no telecom lines were returned, check fallback
       setLines((current) => {
         if (current.length === 0) {
           const fallback = getFallbackUserLine(userData);
@@ -624,6 +349,7 @@ export default function SimAndEsimPage() {
         }
         return current;
       });
+      */
     } finally {
       setIsLoading(false);
     }
@@ -667,7 +393,7 @@ export default function SimAndEsimPage() {
       renewDate: "—",
       iccidMasked: "•••• •••• •••• —",
       eidMasked: "•••• —",
-      networkLabel: "5G eligible on your plan",
+      networkLabel: "—", // was "5G eligible on your plan"
       activatedAtLabel: "—",
       isPrimary: false,
       deviceModel: null,
@@ -730,6 +456,11 @@ export default function SimAndEsimPage() {
   // ── Action Handlers ──
   const handleTransferEsim = async (e: React.FormEvent) => {
     e.preventDefault();
+    // Needs backend support — shown as upcoming until then (nothing is sent or changed here).
+    showToast("Moving your eSIM to a new phone online is upcoming — available soon.", "info");
+
+    /* Old version (only created a support ticket or changed this browser, but told the customer it was done), kept for reference:
+    e.preventDefault();
     if (!transferNewEid.trim()) {
       setTransferError("Please enter your new phone's 32-digit EID or IMEI.");
       return;
@@ -770,9 +501,15 @@ export default function SimAndEsimPage() {
     } finally {
       setIsTransferring(false);
     }
+    */
   };
 
   const handleOrderPsim = async (e: React.FormEvent) => {
+    e.preventDefault();
+    // Needs backend support — shown as upcoming until then (nothing is sent or changed here).
+    showToast("Switching to a physical SIM online is upcoming — available soon.", "info");
+
+    /* Old version (only created a support ticket or changed this browser, but told the customer it was done), kept for reference:
     e.preventDefault();
     const errors: Record<string, string> = {};
 
@@ -830,9 +567,15 @@ export default function SimAndEsimPage() {
     } finally {
       setIsOrderingPsim(false);
     }
+    */
   };
 
   const handlePauseLine = async (e: React.FormEvent) => {
+    e.preventDefault();
+    // Needs backend support — shown as upcoming until then (nothing is sent or changed here).
+    showToast("Pausing a line online is upcoming — available soon.", "info");
+
+    /* Old version (only created a support ticket or changed this browser, but told the customer it was done), kept for reference:
     e.preventDefault();
     setIsPausingLine(true);
     try {
@@ -847,6 +590,7 @@ export default function SimAndEsimPage() {
     } finally {
       setIsPausingLine(false);
     }
+    */
   };
 
   const currentDeviceNickname = currentLine.id
@@ -969,7 +713,8 @@ export default function SimAndEsimPage() {
                     SIM for
                   </div>
                   <div className="text-sm sm:text-base font-bold text-[#0D1935] leading-5">
-                    {currentLine.number} · {currentLine.simType}
+                    {currentLine.number} · {currentLine.simType}{" "}
+                    {currentLine.id && <StatusPill status={currentLine.status} />}
                   </div>
                 </div>
                 <ChevronDown className="w-4 h-4 text-[#5E6E8C] shrink-0 ml-auto" />
@@ -1007,7 +752,7 @@ export default function SimAndEsimPage() {
                               {ln.number} · {ln.simType}
                             </div>
                             <div className="text-[11px] text-[#5E6E8C] truncate">
-                              {ln.planName} · {ln.simStatusLabel}
+                              {ln.planName} · {ln.simStatusLabel} <StatusPill status={ln.status} />
                             </div>
                           </div>
                         </div>
@@ -1033,8 +778,8 @@ export default function SimAndEsimPage() {
                   Phone or SIM lost or stolen?
                 </div>
                 <div className="text-xs text-[#3B4A68] leading-4 mt-0.5">
-                  Report it now so we can help secure your number. You can do
-                  this even if you don&apos;t have your phone.
+                  Report it now so our team can act. You can do this even if
+                  you don&apos;t have your phone.
                 </div>
               </div>
             </div>
@@ -1046,6 +791,9 @@ export default function SimAndEsimPage() {
               Report lost or stolen
             </button>
           </div>
+
+          {/* Open lost/stolen reports (status + wording come from the backend) */}
+          <IncidentBanners refreshKey={incidentRefresh} />
 
           {/* Quick jump to SIM Order History */}
           <div className="flex items-center justify-between text-xs text-[#5E6E8C] pt-1">
@@ -1232,7 +980,7 @@ export default function SimAndEsimPage() {
                           <div className="text-[11px] text-[#5E6E8C] mt-0.5">
                             Not live coverage ·{" "}
                             <Link
-                              href="/roaming-and-coverage"
+                              href="/roaming/rates"
                               className="font-semibold text-[#B8144A] hover:underline"
                             >
                               coverage help
@@ -1332,7 +1080,7 @@ export default function SimAndEsimPage() {
                         <div className="mt-2.5 flex flex-col gap-2 w-full max-w-[210px]">
                           <button
                             type="button"
-                            onClick={() => router.push("/dashboard/sim-and-esim/replace")}
+                            onClick={() => router.push("/activate-your-sim")}
                             className="h-8.5 px-3 bg-[#E01C5B] hover:bg-[#c8164f] text-white text-xs font-semibold rounded-[9px] transition cursor-pointer"
                           >
                             Activate an eSIM code
@@ -1360,7 +1108,8 @@ export default function SimAndEsimPage() {
                         <button
                           type="button"
                           onClick={() => {
-                            showToast("Activation email resent with your eSIM profile QR code.", "success");
+                            // was: showToast("Activation email resent with your eSIM profile QR code.", "success"); (nothing was sent)
+                            showToast("Resending the activation email is upcoming — available soon.", "info");
                           }}
                           className="mt-2 text-xs font-semibold text-[#B8144A] hover:underline cursor-pointer"
                         >
@@ -1381,11 +1130,13 @@ export default function SimAndEsimPage() {
                         <button
                           type="button"
                           onClick={() => {
-                            if (currentLine.simType === "Physical SIM") {
-                              setSwitchToPsimModalOpen(true);
-                            } else {
-                              setTransferEsimModalOpen(true);
-                            }
+                            // was: opened the transfer / physical SIM forms (they only created a support ticket)
+                            showToast(
+                              currentLine.simType === "Physical SIM"
+                                ? "Switching to a different SIM online is upcoming — available soon."
+                                : "Moving your eSIM to a new phone online is upcoming — available soon.",
+                              "info"
+                            );
                           }}
                           className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-[#B8144A] hover:underline cursor-pointer"
                         >
@@ -1427,10 +1178,8 @@ export default function SimAndEsimPage() {
                       <button
                         type="button"
                         onClick={() => {
-                          if (!hasActiveLine) {
-                            showToast("You need an active SIM to report as lost or stolen.", "info");
-                            return;
-                          }
+                          // Always reachable, even with no active line or if line data failed to load:
+                          // the pop-up falls back to the phone route. (Was: blocked with "You need an active SIM…")
                           setReportOpen(true);
                         }}
                         className="w-full py-2.5 flex items-center gap-3 text-left hover:bg-slate-50/70 transition cursor-pointer"
@@ -1718,7 +1467,7 @@ export default function SimAndEsimPage() {
                         className="inline-flex items-center gap-2 px-3 py-1.5 text-xs font-semibold text-[#E01C5B] bg-[#FAF1F4] hover:bg-[#F5E5EC] rounded-xl transition border border-[#E01C5B]/20 cursor-pointer"
                       >
                         <QrCode className="w-3.5 h-3.5" />
-                        <span>Show eSIM QR code</span>
+                        <span>eSIM set-up help</span>
                       </button>
                     </div>
                   )}
@@ -1843,7 +1592,8 @@ export default function SimAndEsimPage() {
                     {/* Setting 4: Calls to other countries */}
                     <button
                       type="button"
-                      onClick={() => router.push("/dashboard/sim-and-esim/change-type")}
+                      // was: router.push("/dashboard/sim-and-esim/change-type") (that is the eSIM/SIM format change, not calls abroad)
+                      onClick={() => router.push("/international-calling")}
                       className="w-full py-2.5 flex items-center gap-3 text-left hover:bg-slate-50/70 transition cursor-pointer"
                     >
                       <div className="w-8 h-8 bg-[#F6F7FA] rounded-lg flex items-center justify-center shrink-0">
@@ -1858,7 +1608,7 @@ export default function SimAndEsimPage() {
                         </div>
                       </div>
                       <div className="flex items-center gap-1 text-xs font-semibold text-[#0D1935] shrink-0">
-                        <span>Ask us</span>
+                        <span>View rates</span>
                         <ChevronRight className="w-3.5 h-3.5 text-[#0D1935]" />
                       </div>
                     </button>
@@ -1866,7 +1616,8 @@ export default function SimAndEsimPage() {
                     {/* Setting 5: Leave Zoiko (PAC or STAC) */}
                     <button
                       type="button"
-                      onClick={() => setPacModalOpen(true)}
+                      // was: setPacModalOpen(true) (popup whose "Request via SMS" only showed a toast)
+                      onClick={() => router.push("/switch-and-save")}
                       className="w-full py-2.5 flex items-center gap-3 text-left hover:bg-slate-50/70 transition cursor-pointer"
                     >
                       <div className="w-8 h-8 bg-[#F6F7FA] rounded-lg flex items-center justify-center shrink-0">
@@ -2142,6 +1893,7 @@ export default function SimAndEsimPage() {
         }}
       />
 
+      {/* Real lost/stolen report (CT-004). Old version only showed a toast and sent nothing, kept for reference:
       <ReportActivityModal
         isOpen={reportOpen}
         onClose={() => setReportOpen(false)}
@@ -2152,6 +1904,12 @@ export default function SimAndEsimPage() {
             "success"
           );
         }}
+      />
+      */}
+      <LostStolenModal
+        isOpen={reportOpen}
+        onClose={() => setReportOpen(false)}
+        onReported={() => setIncidentRefresh((n) => n + 1)}
       />
 
       <ComparePlansModal
@@ -2693,122 +2451,36 @@ export default function SimAndEsimPage() {
                 </div>
                 <div>
                   <h3 className="text-base font-bold text-[#0D1935]">
-                    eSIM Activation QR
+                    eSIM set-up
                   </h3>
                   <p className="text-xs text-[#5E6E8C]">
-                    {selectedEsim.orderRef ? `Order #${selectedEsim.orderRef}` : "Scan with your phone camera"}
+                    {selectedEsim.orderRef ? `Order #${selectedEsim.orderRef}` : "Installation details"}
                   </p>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => {
-                  setSelectedEsim(null);
-                  setRevealCode(false);
-                }}
+                onClick={() => setSelectedEsim(null)}
                 className="w-8 h-8 rounded-full hover:bg-slate-100 flex items-center justify-center text-slate-500 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
+            {/* R1 (CT-005): no QR / SM-DP+ / activation code is ever shown here.
+                The backend returns `credential_delivery` text to show instead. */}
             <div className="py-4 space-y-4">
-              {/* QR Image */}
-              {selectedEsim.esim.qr_image_url ? (
-                <div className="flex justify-center p-4 bg-slate-50 rounded-2xl border border-slate-200/80">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={selectedEsim.esim.qr_image_url}
-                    alt="eSIM Activation QR Code"
-                    className="w-48 h-48 object-contain rounded-lg bg-white p-2 shadow-sm"
-                  />
-                </div>
-              ) : (
-                <div className="p-4 bg-amber-50 border border-amber-200/80 rounded-2xl text-xs text-amber-800">
-                  QR image is being generated. You can use the manual activation code below.
-                </div>
-              )}
-
-              {/* SMDP Address */}
-              {selectedEsim.esim.smdp_address && (
-                <div>
-                  <label className="text-[11px] font-semibold text-[#5E6E8C] uppercase tracking-wider block mb-1">
-                    SM-DP+ Address
-                  </label>
-                  <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
-                    <span className="font-mono text-xs text-[#0D1935] flex-1 truncate">
-                      {selectedEsim.esim.smdp_address}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleCopyEsim(selectedEsim.esim.smdp_address!, "smdp")}
-                      className="text-xs font-semibold text-[#E01C5B] hover:underline flex items-center gap-1 cursor-pointer"
-                    >
-                      {copiedKey === "smdp" ? (
-                        <>
-                          <Check className="w-3.5 h-3.5" /> Copied
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3.5 h-3.5" /> Copy
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {/* Activation Code / LPA */}
-              {(selectedEsim.esim.activation_code || selectedEsim.esim.lpa) && (
-                <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="text-[11px] font-semibold text-[#5E6E8C] uppercase tracking-wider">
-                      Activation Code (LPA)
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => setRevealCode(!revealCode)}
-                      className="text-[11px] font-semibold text-[#E01C5B] hover:underline cursor-pointer"
-                    >
-                      {revealCode ? "Mask" : "Reveal full"}
-                    </button>
-                  </div>
-                  <div className="flex items-center gap-2 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2">
-                    <span className="font-mono text-xs text-[#0D1935] flex-1 truncate">
-                      {revealCode
-                        ? (selectedEsim.esim.activation_code || selectedEsim.esim.lpa)
-                        : (selectedEsim.esim.activation_code || selectedEsim.esim.lpa)?.slice(0, 10) + "••••••••"}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleCopyEsim(
-                          selectedEsim.esim.activation_code || selectedEsim.esim.lpa || "",
-                          "activation"
-                        )
-                      }
-                      className="text-xs font-semibold text-[#E01C5B] hover:underline flex items-center gap-1 cursor-pointer"
-                    >
-                      {copiedKey === "activation" ? (
-                        <>
-                          <Check className="w-3.5 h-3.5" /> Copied
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3.5 h-3.5" /> Copy
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
-              )}
+              <div className="p-4 bg-slate-50 border border-slate-200/80 rounded-2xl text-xs text-[#3B4A68] leading-5">
+                {selectedEsim.esim.credential_delivery ||
+                  "For your security, eSIM installation details are no longer shown here. Use the setup email we sent you, or contact support if you need help."}
+              </div>
 
               <div className="p-3 bg-[#FAF1F4]/70 border border-[#E01C5B]/20 rounded-xl text-xs text-[#3B4A68] space-y-1">
                 <div className="font-semibold text-[#0D1935]">How to install:</div>
                 <ol className="list-decimal list-inside space-y-0.5 text-[11px] text-[#5E6E8C]">
                   <li>Open phone Settings &gt; Mobile Service (or Cellular).</li>
-                  <li>Tap &quot;Add eSIM&quot; or &quot;Use QR Code&quot;.</li>
-                  <li>Scan the code above while connected to Wi-Fi.</li>
+                  <li>Tap &quot;Add eSIM&quot;.</li>
+                  <li>Follow the steps in your setup email while connected to Wi-Fi.</li>
                 </ol>
               </div>
             </div>
@@ -2816,10 +2488,7 @@ export default function SimAndEsimPage() {
             <div className="pt-2 flex justify-end border-t border-slate-100">
               <button
                 type="button"
-                onClick={() => {
-                  setSelectedEsim(null);
-                  setRevealCode(false);
-                }}
+                onClick={() => setSelectedEsim(null)}
                 className="px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition cursor-pointer"
               >
                 Close

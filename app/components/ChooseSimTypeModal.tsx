@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { createPortal } from "react-dom";
 import { Check, CreditCard, QrCode, Truck, X, Zap } from "lucide-react";
+import { isLoggedIn } from "../utils/auth";
 
 type SimType = "esim" | "psim";
 
@@ -49,6 +51,11 @@ export default function ChooseSimTypeModal({
 }) {
   const [simType, setSimType] = useState<SimType>("psim");
   const [adding, setAdding] = useState(false);
+  // Guests can't buy an eSIM (login required); physical SIMs are fine without an account.
+  const [isGuest] = useState(() => !isLoggedIn());
+  const showEsimLoginNotice = isGuest && simType === "esim";
+  const nextParam =
+    typeof window === "undefined" ? "" : encodeURIComponent(window.location.pathname + window.location.search);
 
   const confirm = () => {
     setAdding(true);
@@ -64,9 +71,11 @@ export default function ChooseSimTypeModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  return (
+  // Rendered into <body> above everything (header, chat widget, pop-ups) so nothing can sit
+  // on top of the close button and swallow the click.
+  const modal = (
     <div
-      className="sim-modal-fade fixed inset-0 z-50 flex items-end justify-center bg-[#0B0210]/60 px-0 backdrop-blur-sm sm:items-center sm:px-4"
+      className="sim-modal-fade fixed inset-0 z-[10000] flex items-end justify-center bg-[#0B0210]/60 px-0 backdrop-blur-sm sm:items-center sm:px-4"
       onClick={onClose}
     >
       <style jsx global>{`
@@ -96,9 +105,12 @@ export default function ChooseSimTypeModal({
 
           <button
             type="button"
-            onClick={onClose}
+            onClick={(e) => {
+              e.stopPropagation();
+              onClose();
+            }}
             aria-label="Close"
-            className="absolute right-4 top-4 grid h-9 w-9 place-items-center rounded-full bg-white/10 text-white ring-1 ring-white/20 transition hover:rotate-90 hover:bg-white/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
+            className="absolute right-4 top-4 z-20 grid touch-manipulation h-9 w-9 place-items-center rounded-full bg-white/10 text-white ring-1 ring-white/20 transition hover:rotate-90 hover:bg-white/20 focus:outline-none focus-visible:ring-2 focus-visible:ring-white"
           >
             <X className="h-4 w-4" />
           </button>
@@ -175,6 +187,23 @@ export default function ChooseSimTypeModal({
           })}
         </div>
 
+        {showEsimLoginNotice && (
+          <div
+            role="status"
+            className="mx-5 mb-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 sm:mx-6"
+          >
+            You need to be logged in to buy an eSIM.{" "}
+            <a href={`/login?next=${nextParam}`} className="font-bold underline">
+              Log in
+            </a>{" "}
+            or{" "}
+            <a href={`/login?tab=register&next=${nextParam}`} className="font-bold underline">
+              create an account
+            </a>
+            . Or choose pSIM, which doesn&apos;t need an account.
+          </div>
+        )}
+
         {/* Actions */}
         <div className="flex flex-col-reverse gap-3 border-t border-gray-100 bg-gray-50/70 px-5 py-4 sm:flex-row sm:items-center sm:justify-end sm:px-6">
           <button
@@ -205,4 +234,6 @@ export default function ChooseSimTypeModal({
       </div>
     </div>
   );
+
+  return typeof document === "undefined" ? modal : createPortal(modal, document.body);
 }

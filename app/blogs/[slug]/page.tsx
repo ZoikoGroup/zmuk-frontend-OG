@@ -161,7 +161,7 @@ function RelatedArticles({ posts }: { posts: RelatedPost[] }) {
             <Thumb src={imageUrl(p.featured_image)} />
             <div className="min-w-0">
               <Link
-                href={`/blogs/${p.slug}`}
+                href={`/blog/${p.slug}`}
                 className="text-xs font-medium leading-snug text-gray-700 hover:text-[#e6007e] dark:text-gray-200 dark:hover:text-pink-400"
               >
                 {p.title}
@@ -348,7 +348,7 @@ function BlogDetail() {
           {error ?? "We couldn't load this article."}
         </p>
         <Link
-          href="/blogs"
+          href="/blog"
           className="mt-5 rounded-md bg-[#e6007e] px-6 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#c4007a]"
         >
           Back to all blogs
@@ -423,7 +423,7 @@ function BlogDetail() {
               <div className="mt-10 flex items-center justify-between border-t border-gray-100 pt-5 dark:border-gray-700">
                 <p className="text-xs text-gray-400 dark:text-gray-500">By {post.author}</p>
                 <Link
-                  href="/blogs"
+                  href="/blog"
                   className="text-xs font-semibold text-[#e6007e] hover:underline dark:text-pink-400"
                 >
                   Back to all blogs

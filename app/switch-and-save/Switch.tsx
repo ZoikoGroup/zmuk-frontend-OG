@@ -1528,7 +1528,7 @@ export function Switch() {
                   <Info className="w-4 h-4 text-slate-400 shrink-0" />
                   <span>
                     Already a Zoiko customer and want to add credit?{" "}
-                    <Link href="/recharge" className="text-[#E01C5B] font-semibold underline">
+                    <Link href="/top-up" className="text-[#E01C5B] font-semibold underline">
                       Top up your SIM
                     </Link>{" "}
                     instead — it&apos;s a separate journey.
@@ -4012,7 +4012,7 @@ function Switch() {
                   <div className="mt-8 grid grid-cols-1 gap-x-6 gap-y-5 sm:grid-cols-2">
                     <div>
                       <label htmlFor="provider" className={labelCx}>Current Provider</label>
-                      <select id="provider" name="provider" value={form.provider} onChange={update} className={`${inputCx} bg-white dark:bg-gray-900`}>
+                      <select id="provider" name="provider" value={form.provider} onChange={update} className={`${inputCx} rounded-xl! bg-white dark:bg-gray-900`}>
                         <option value="">Select</option>
                         {providers.map((p) => (
                           <option key={p} value={p}>{p}</option>

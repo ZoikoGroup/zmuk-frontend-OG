@@ -1,8 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { useParams } from "next/navigation";
-import beQuick from "../../../utils/dasdbeQuickApi";
+import { useState } from "react";
 import { FaMobileAlt, FaWifi, FaPhoneAlt, FaRegCommentDots } from "react-icons/fa";
 
 import Link from "next/link";
@@ -24,58 +22,6 @@ interface UsageState {
   billingCycle: string;
 }
 
-interface UsageSummaryBlock {
-  used?: string | number;
-  remaining?: string | number;
-}
-
-interface PlanData {
-  usage_summary?: {
-    voice?: UsageSummaryBlock;
-    international_voice?: UsageSummaryBlock;
-    text?: UsageSummaryBlock;
-    international_text?: UsageSummaryBlock;
-    data?: UsageSummaryBlock;
-    international_data?: UsageSummaryBlock;
-  };
-  service_period?: {
-    start_at?: string;
-    end_at?: string;
-  };
-}
-
-// ---------- Helpers ----------
-function convert(
-  used: string | number | undefined,
-  remaining: string | number | undefined,
-  isData = false
-): UsageBlock {
-  let u = parseFloat(String(used || 0));
-  let r = parseFloat(String(remaining || 0));
-
-  if (isData) {
-    u = u / (1024 * 1024);
-    r = r / (1024 * 1024);
-  }
-
-  const total = u + r;
-  return {
-    used: isData ? u.toFixed(2) : Math.round(u),
-    remaining: isData ? r.toFixed(2) : Math.round(r),
-    total: isData ? total.toFixed(2) : Math.round(total),
-    pct: total > 0 ? Math.round((u / total) * 100) : 0,
-    isData,
-  };
-}
-
-function formatDate(dateString?: string): string {
-  if (!dateString) return "";
-  return new Date(dateString).toLocaleDateString("en-US", {
-    month: "short",
-    day: "numeric",
-  });
-}
-
 // ---------- Title map ----------
 const titleMap: Record<string, string> = {
   domestic_voice: "Domestic Voice",
@@ -88,12 +34,6 @@ const titleMap: Record<string, string> = {
 
 // ---------- Component ----------
 export default function PlanUsagesPage() {
-  const params = useParams();
-  const planId = params?.planId as string;
-
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [fullData, setFullData] = useState<PlanData | null>(null);
   const [usage, setUsage] = useState<UsageState>({
     usageBlocks: {},
     autoRenew: true,
@@ -101,72 +41,12 @@ export default function PlanUsagesPage() {
     billingCycle: "",
   });
 
-  useEffect(() => {
-    if (!planId) return;
-
-    async function fetchData() {
-      setLoading(true);
-      try {
-        const data = await beQuick.getPlanDetails(planId, true) as PlanData;
-        setFullData(data);
-
-        const usageSummary = data?.usage_summary || {};
-
-        const usageBlocks: Record<string, UsageBlock> = {
-          domestic_voice: convert(usageSummary.voice?.used, usageSummary.voice?.remaining),
-          international_voice: convert(usageSummary.international_voice?.used, usageSummary.international_voice?.remaining),
-          domestic_text: convert(usageSummary.text?.used, usageSummary.text?.remaining),
-          international_text: convert(usageSummary.international_text?.used, usageSummary.international_text?.remaining),
-          domestic_data: convert(usageSummary.data?.used, usageSummary.data?.remaining, true),
-          roaming_data: convert(usageSummary.international_data?.used, usageSummary.international_data?.remaining, true),
-        };
-
-        const startDate = data?.service_period?.start_at;
-        const endDate = data?.service_period?.end_at;
-        const billingCycle =
-          startDate && endDate
-            ? `${formatDate(startDate)} - ${formatDate(endDate)}, ${new Date(endDate).getFullYear()}`
-            : "";
-
-        setUsage({
-          usageBlocks,
-          autoRenew: true,
-          usageAlerts: true,
-          billingCycle,
-        });
-      } catch (err) {
-        console.error("getPlanDetails error:", err);
-        setError(err instanceof Error ? err.message : "Failed to load plan data.");
-      } finally {
-        setLoading(false);
-      }
-    }
-
-    fetchData();
-  }, [planId]);
-
   return (
     <div className="flex flex-col min-h-screen">
       <main className="grow dark:bg-gray-900 dark:text-white bg-gray-100 py-8 px-4">
         <div className="max-w-5xl mx-auto">
 
-          {/* Loading */}
-          {loading && (
-            <div className="flex justify-center py-10">
-              <div className="w-8 h-8 border-4 border-green-500 border-t-transparent rounded-full animate-spin" role="status">
-                <span className="sr-only">Loading...</span>
-              </div>
-            </div>
-          )}
-
-          {/* Error */}
-          {error && (
-            <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded mb-4">
-              {error}
-            </div>
-          )}
-
-          {!loading && !error && (
+          {(
             <>
               {/* Usage Header */}
               <div className="flex justify-between items-center mb-6">
@@ -281,7 +161,7 @@ export default function PlanUsagesPage() {
                 <div className="flex gap-3 flex-wrap">
                   
                   <Link className="px-3 py-1.5 bg-green-600 text-white text-sm rounded-md hover:bg-green-700 transition-colors"
-                                        href="/plans"
+                                        href="/sim-only-plans"
                                       >
                                         Upgrade Plan
                     </Link>

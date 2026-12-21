@@ -73,13 +73,13 @@ const HELP_ARTICLES: HelpArticle[] = [
   {
     id: "lost-sim",
     title: "If your phone or SIM is lost or stolen",
-    subtitle: "Protect your number first, then order a replacement.",
+    subtitle: "Contact our team first, then arrange a replacement.",
     category: "Emergency & Security",
     content: [
-      "1. Suspend your SIM immediately to prevent unauthorised calls, texts, and mobile data usage.",
+      "1. Contact our team from another phone to request a block on your mobile service. See /lost-or-stolen-sim for the number and staffed hours. You don't need to sign in.",
       "2. Keep your account safe: Change your Zoiko account password and revoke active sessions in Security & Settings.",
       "3. In an emergency or if you are in immediate danger, call 999 or 112 directly. This online tool does not replace emergency response.",
-      "4. Order a replacement SIM or instant eSIM directly from your SIM management dashboard. We will transfer your existing phone number and remaining allowance seamlessly.",
+      "4. A report is not a block. We'll only tell you your service is barred once the network has confirmed it. Replacing your SIM is a separate step you can request from your SIM management dashboard.",
     ],
   },
   {

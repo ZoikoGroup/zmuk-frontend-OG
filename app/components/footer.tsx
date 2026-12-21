@@ -239,19 +239,19 @@ export default function Footer() {
             </div>
             <ul className="flex flex-col gap-2.5">
               <li>
-                <Link href="/plans" className="group flex items-center justify-between text-white/70 hover:text-white text-sm transition-colors">
+                <Link href="/sim-only-plans" className="group flex items-center justify-between text-white/70 hover:text-white text-sm transition-colors">
                   <span>SIM-only plans</span>
                   <ChevronRight className="w-4 h-4 text-white/40 group-hover:text-white transition-colors" />
                 </Link>
               </li> 
               <li>
-                <Link href="/30-day-plan" className="group flex items-center justify-between text-white/70 hover:text-white text-sm transition-colors">
+                <Link href="/sim-only-plans/30-day" className="group flex items-center justify-between text-white/70 hover:text-white text-sm transition-colors">
                   <span>30-day plans</span>
                   <ChevronRight className="w-4 h-4 text-white/40 group-hover:text-white transition-colors" />
                 </Link>
               </li>
               <li>
-                <Link href="/business-deals_sim-only-plans" className="group flex items-center justify-between text-white/70 hover:text-white text-sm transition-colors">
+                <Link href="/business-sim-plans" className="group flex items-center justify-between text-white/70 hover:text-white text-sm transition-colors">
                   <span>Business SIMs</span>
                   <ChevronRight className="w-4 h-4 text-white/40 group-hover:text-white transition-colors" />
                 </Link>
@@ -263,13 +263,13 @@ export default function Footer() {
                 </Link>
               </li>
               <li>
-                <Link href="/plans" className="group flex items-center justify-between text-white/70 hover:text-white text-sm transition-colors">
+                <Link href="/sim-only-plans" className="group flex items-center justify-between text-white/70 hover:text-white text-sm transition-colors">
                   <span>eSIM</span>
                   <ChevronRight className="w-4 h-4 text-white/40 group-hover:text-white transition-colors" />
                 </Link>
               </li>
               <li>
-                <Link href="/roaming-and-coverage" className="group flex items-center justify-between text-white/70 hover:text-white text-sm transition-colors">
+                <Link href="/roaming/rates" className="group flex items-center justify-between text-white/70 hover:text-white text-sm transition-colors">
                   <span>Roaming &amp; international</span>
                   <ChevronRight className="w-4 h-4 text-white/40 group-hover:text-white transition-colors" />
                 </Link>
@@ -377,13 +377,13 @@ export default function Footer() {
                 </Link>
               </li>
               <li>
-                <Link href={getAuthLink("/dashboard/orders")} className="group flex items-center justify-between text-white/70 hover:text-white text-sm transition-colors">
+                <Link href="/track-order" className="group flex items-center justify-between text-white/70 hover:text-white text-sm transition-colors">
                   <span>Order tracking</span>
                   <ChevronRight className="w-4 h-4 text-white/40 group-hover:text-white transition-colors" />
                 </Link>
               </li>
               <li>
-                <Link href={getAuthLink("/dashboard/sim-and-esim/replace")} className="group flex items-center justify-between text-white/70 hover:text-white text-sm transition-colors">
+                <Link href="/lost-or-stolen-sim" className="group flex items-center justify-between text-white/70 hover:text-white text-sm transition-colors">
                   <span>Lost or stolen SIM</span>
                   <ChevronRight className="w-4 h-4 text-white/40 group-hover:text-white transition-colors" />
                 </Link>
@@ -596,9 +596,8 @@ export default function Footer() {
               </a>
             </div>
 
-            {/* App Store / Google Play Buttons */}
+            {/* App Store / Google Play Buttons — commented out (hidden for now)
             <div className="flex items-center gap-3 flex-wrap">
-              {/* Google Play */}
               <a
                 href="#"
                 className="inline-flex items-center gap-2.5 bg-black hover:bg-neutral-900 border border-white/20 px-3.5 py-1.5 rounded-xl transition-colors"
@@ -610,7 +609,6 @@ export default function Footer() {
                 </div>
               </a>
 
-              {/* App Store */}
               <a
                 href="#"
                 className="inline-flex items-center gap-2.5 bg-black hover:bg-neutral-900 border border-white/20 px-3.5 py-1.5 rounded-xl transition-colors"
@@ -622,6 +620,7 @@ export default function Footer() {
                 </div>
               </a>
             </div>
+            */}
 
             {/* Chat with Zovie Pill Button */}
             <button
@@ -697,7 +696,7 @@ export default function Footer() {
                 Modern Slavery Policy
               </Link>
               <span className="text-white/20">|</span>
-              <Link href="/plans" className="hover:text-white transition-colors">
+              <Link href="/sim-only-plans" className="hover:text-white transition-colors">
                 Sitemap
               </Link>
             </div>
@@ -727,10 +726,10 @@ const linkColumns = [
   {
     title: "Zoiko Mobile UK",
     links: [
-      { label: "Zoiko Mobile Plans", href: "/plans" },
-      { label: "Business SIM Deals", href: "/business-deals_sim-only-plans" },
+      { label: "Zoiko Mobile Plans", href: "/sim-only-plans" },
+      { label: "Business SIM Deals", href: "/business-sim-plans" },
       { label: "Data Only SIMs", href: "/data-only-plans" },
-      { label: "30-Day Plans", href: "/30-day-plan" },
+      { label: "30-Day Plans", href: "/sim-only-plans/30-day" },
       { label: "Coverage Checker", href: "https://ee.co.uk/help/mobile-coverage-checker" },
       { label: "Zoiko Broadband", href: "https://zoikobroadband.com/" },
       { label: "Zoiko Orbit", href: "https://zoikoorbit.com/" },
@@ -739,7 +738,7 @@ const linkColumns = [
   {
     title: "Zoiko Rates",
     links: [
-      { label: "Roaming and Overage", href: "/roaming-and-coverage" },
+      { label: "Roaming and Overage", href: "/roaming/rates" },
       { label: "Zero Cost SMS", href: "/zero-cost-sms" },
       { label: "Discounted Rates", href: "/discounted-rates" },
       { label: "Refer A Friend", href: "/refer-a-friend" },
@@ -748,7 +747,7 @@ const linkColumns = [
   {
     title: "About Zoiko",
     links: [
-      { label: "Blogs", href: "/blogs" },
+      { label: "Blogs", href: "/blog" },
       { label: "News", href: "/news" },
       { label: "FAQs", href: "/faqs" },
       { label: "Contact Us", href: "/contact-us" },

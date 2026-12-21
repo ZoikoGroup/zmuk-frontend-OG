@@ -1,15 +1,7 @@
-import OrdersClient from "./OrdersClient";
+import { redirect } from "next/navigation";
 
-export const metadata = {
-  title: "My Orders | Zoiko Mobile Dashboard",
-  description:
-    "View all your Zoiko Mobile orders, transactions, billing history, and plan purchases in one place.",
-  robots: {
-    index: false,
-    follow: false,
-  },
-};
-
+// The old "My Orders" page is replaced by the single order-tracking route (ZMUK-DEL-TRK-001).
+// Old links and bookmarks land on /track-order. The previous page component is still in ./OrdersClient.tsx (unused).
 export default function Page() {
-  return <OrdersClient />;
+  redirect("/track-order");
 }

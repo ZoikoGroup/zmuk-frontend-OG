@@ -17,7 +17,7 @@ const OPEN_DELAY_MS = 0;
 let dismissedThisLoad = false;
 
 // Don't interrupt users on these routes
-const HIDDEN_PREFIXES = ["/black-friday", "/checkout", "/dashboard", "/login", "/reset-password"];
+const HIDDEN_PREFIXES = ["/deals/black-friday", "/checkout", "/dashboard", "/login", "/reset-password"];
 
 function getTimeLeft(target: number) {
   const diff = Math.max(0, target - Date.now());

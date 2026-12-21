@@ -380,7 +380,7 @@ export default function PrivacyPolicy() {
               <div className="space-y-4">
                 <p>Berkeley Suite, 35 Berkeley Square,<br/>Mayfair, London W1J 5BF</p>
                 <p><strong>Email:</strong> <a href="mailto:info@zoikomobile.co.uk" className="text-[#49a873] hover:underline">info@zoikomobile.co.uk</a></p>
-                <p><strong>Telephone:</strong> +44 7071 646 399</p>
+                <p><strong>Telephone:</strong> +44 207 164 6399</p>
               </div>
             </Callout>
 
@@ -394,7 +394,7 @@ export default function PrivacyPolicy() {
             <p className="text-[13px] text-gray-500 dark:text-gray-400 mb-6">
               By using the App, you agree to these Terms. Thank you for choosing Zoiko Mobile and for adhering to these guidelines for app usage.
             </p>
-            <Link href="/plans">
+            <Link href="/sim-only-plans">
             <button className="bg-[#49a873] hover:bg-[#3d9162] text-white px-8 py-2.5 rounded-full text-[14px] font-bold transition-colors">
               View Plans
             </button>

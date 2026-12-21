@@ -247,7 +247,7 @@ export default function Buisinessdeal() {
                 </Link>
 
                 <Link
-                  href="/contact-us"
+                  href="/talk-to-our-team"
                   className="group inline-flex items-center justify-center gap-3 rounded-full border-2 border-[#FA2268] bg-white/90 px-7 py-3.5 sm:px-8 sm:py-4 text-base sm:text-lg font-extrabold text-[#C80F57] shadow-sm transition-all duration-200 hover:bg-rose-50/60 hover:border-[#C80F57] hover:scale-[1.02] active:scale-[0.98]"
                 >
                   <span>Talk to sales</span>

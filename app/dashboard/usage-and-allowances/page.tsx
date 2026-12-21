@@ -39,11 +39,7 @@ import {
   ComparePlansModal,
 } from "../components/DashboardModals";
 
-// Real BeQuick API Helper
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-import beQuick from "../../utils/dasdbeQuickApi";
 import {
-  getFallbackUserLine,
   getBoosterSummary,
   recordBoosterPurchase,
 } from "../../utils/dashboardSync";
@@ -54,6 +50,7 @@ import {
   ZoikoNexCycleUsage,
   ZOIKONEX_CONFIG,
 } from "../../utils/zoikoNexApi";
+import { StatusPill } from "../components/LineStatusPill";
 
 export interface UsageLineItem {
   id: string;
@@ -173,44 +170,11 @@ function formatUkNumber(mdn?: string | number): string {
   return String(mdn);
 }
 
-function kbToGb(kb: number): number {
-  return Number((kb / 1024 / 1024).toFixed(1));
-}
-
 function maskEmail(email: string): string {
   if (!email || !email.includes("@")) return "your registered email";
   const [local, domain] = email.split("@");
   if (local.length <= 1) return `${local[0] || "*"}•••••@${domain}`;
   return `${local[0]}•••••@${domain}`;
-}
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function isPrimaryLine(line: any): boolean {
-  return (
-    line.primary === true ||
-    line.primary === "true" ||
-    line.primary === 1 ||
-    line.primary === "1"
-  );
-}
-
-function niceStatus(status?: string): string {
-  switch ((status || "").toLowerCase()) {
-    case "active":
-      return "Active";
-    case "inactive":
-    case "paused":
-    case "suspended":
-      return "Paused";
-    case "cancelled":
-    case "terminated":
-      return "Inactive";
-    case "draft":
-    case "pending":
-      return "Pending";
-    default:
-      return status ? status.charAt(0).toUpperCase() + status.slice(1) : "Active";
-  }
 }
 
 /**
@@ -359,7 +323,7 @@ export default function UsageAndAllowancesPage() {
     showToast("Usage alert preference updated", "info");
   };
 
-  // ── Fetch 100% Dynamic Data from Django & BeQuick APIs ──
+  // ── Fetch 100% Dynamic Data from the Django API ──
   const loadUsageData = useCallback(async () => {
     setIsLoading(true);
     try {
@@ -567,296 +531,11 @@ export default function UsageAndAllowancesPage() {
         }
       }
 
-      // 2. Query BeQuick subscriber by email if not found in Django
-      if (!foundSubscriberId && email) {
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const subRes = (await beQuick.getSubscriberByEmail(email)) as any;
-          if (subRes && subRes.subscriber_id) {
-            foundSubscriberId = subRes.subscriber_id;
-          }
-        } catch (e) {
-          console.warn("Could not query BeQuick subscriber:", e);
-        }
-      }
-
-      // 3. Fetch subscriber details, live lines, plan details & buckets
       if (foundSubscriberId) {
         setSubscriberId(foundSubscriberId);
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const subDetails = (await beQuick.getSubscriberDetails(foundSubscriberId)) as any;
-          const subObj =
-            subDetails?.subscriber || subDetails?.subscribers?.[0] || subDetails;
-          if (subObj) {
-            const bqName = [subObj.first_name, subObj.last_name]
-              .filter(Boolean)
-              .join(" ")
-              .trim();
-            if (bqName) setUserName(bqName);
-          }
-        } catch {}
-
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const bqLines = ((await beQuick.getUserLines(foundSubscriberId)) || []) as any[];
-          if (bqLines && bqLines.length > 0) {
-            const newMetricsMap: Record<string, LineAllowanceMetrics> = {};
-
-            const loadedLines: UsageLineItem[] = await Promise.all(
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              bqLines.map(async (line: any, idx: number) => {
-                const lineId = String(line.id);
-                let planName = line.device_name || line.plan_name || "Zoiko Mobile Plan";
-                const status = niceStatus(line.status);
-
-                // Default cycle dates (rolling 30-day cycle)
-                let startAt = new Date(now.getFullYear(), now.getMonth(), 1);
-                let endAt = new Date(now.getFullYear(), now.getMonth() + 1, 0);
-
-                const metric: LineAllowanceMetrics = {
-                  dataTotal: 0,
-                  dataUsed: 0,
-                  dataRemaining: 0,
-                  roamingDataUsed: 0,
-                  callsUnlimited: true,
-                  callsTotal: null,
-                  callsUsed: 0,
-                  callsRemaining: null,
-                  textsUnlimited: true,
-                  textsTotal: null,
-                  textsUsed: 0,
-                  textsRemaining: null,
-                  roamingTotal: 0,
-                  roamingUsed: 0,
-                  roamingRemaining: 0,
-                  activeBoostersCount: 0,
-                  activeBoostersGb: 0,
-                };
-
-                try {
-                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                  const details = (await beQuick.getPlanDetails(line.id, true)) as any;
-                  const currentPlan = details?.current_plans?.[0];
-                  if (currentPlan?.name) {
-                    planName = currentPlan.name;
-                  }
-
-                  const matchedCataloguePlan = cataloguePlans.find(
-                    (cp) =>
-                      cp.name?.toLowerCase() === planName.toLowerCase() ||
-                      planName.toLowerCase().includes(cp.name?.toLowerCase() || "___")
-                  );
-
-                  if (details?.service_period?.start_at) {
-                    const parsedStart = new Date(details.service_period.start_at);
-                    if (!isNaN(parsedStart.getTime())) startAt = parsedStart;
-                  }
-                  if (details?.service_period?.end_at) {
-                    const parsedEnd = new Date(details.service_period.end_at);
-                    if (!isNaN(parsedEnd.getTime())) endAt = parsedEnd;
-                  }
-
-                  if (details?.usage_summary?.data) {
-                    const d = details.usage_summary.data;
-                    const tot = d.total ? kbToGb(Number(d.total)) : 0;
-                    const usd = d.used ? kbToGb(Number(d.used)) : 0;
-                    const rem =
-                      d.remaining !== undefined
-                        ? kbToGb(Number(d.remaining))
-                        : Math.max(0, Number((tot - usd).toFixed(1)));
-                    metric.dataTotal = tot;
-                    metric.dataUsed = usd;
-                    metric.dataRemaining = rem;
-                  } else if (matchedCataloguePlan?.data_allowance) {
-                    const parsedGb = parseFloat(
-                      String(matchedCataloguePlan.data_allowance)
-                    );
-                    if (!isNaN(parsedGb)) {
-                      metric.dataTotal = parsedGb;
-                      metric.dataRemaining = parsedGb;
-                    }
-                  } else {
-                    const gbMatch = planName.match(/(\d+)\s*GB/i);
-                    if (gbMatch) {
-                      const parsedGb = Number(gbMatch[1]);
-                      metric.dataTotal = parsedGb;
-                      metric.dataRemaining = parsedGb;
-                    }
-                  }
-
-                  if (details?.usage_summary?.voice) {
-                    const v = details.usage_summary.voice;
-                    metric.callsUsed = v.used ? Math.round(Number(v.used)) : 0;
-                    if (v.total && !v.unlimited) {
-                      metric.callsUnlimited = false;
-                      metric.callsTotal = Math.round(Number(v.total));
-                      metric.callsRemaining = Math.round(
-                        Number(v.remaining ?? v.total - metric.callsUsed)
-                      );
-                    }
-                  }
-
-                  if (details?.usage_summary?.sms) {
-                    const s = details.usage_summary.sms;
-                    metric.textsUsed = s.used ? Math.round(Number(s.used)) : 0;
-                    if (s.total && !s.unlimited) {
-                      metric.textsUnlimited = false;
-                      metric.textsTotal = Math.round(Number(s.total));
-                      metric.textsRemaining = Math.round(
-                        Number(s.remaining ?? s.total - metric.textsUsed)
-                      );
-                    }
-                  }
-
-                  if (details?.usage_summary?.international_data) {
-                    const id = details.usage_summary.international_data;
-                    metric.roamingTotal = id.total ? kbToGb(Number(id.total)) : 0;
-                    metric.roamingUsed = id.used ? kbToGb(Number(id.used)) : 0;
-                    metric.roamingRemaining =
-                      id.remaining !== undefined
-                        ? kbToGb(Number(id.remaining))
-                        : Math.max(
-                            0,
-                            Number((metric.roamingTotal - metric.roamingUsed).toFixed(1))
-                          );
-                    metric.roamingDataUsed = metric.roamingUsed;
-                  } else if (metric.dataTotal > 0) {
-                    metric.roamingTotal = Math.min(15, metric.dataTotal);
-                    metric.roamingRemaining = Math.min(
-                      metric.roamingTotal,
-                      metric.dataRemaining
-                    );
-                  }
-                } catch (e) {
-                  console.warn("Could not fetch plan details for line", line.id, e);
-                }
-
-                // Check service_balances (buckets) for active boosters if available
-                try {
-                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                  const bucketsRes = (await beQuick.getLineBuckets(line.id)) as any;
-                  const buckets =
-                    bucketsRes?.service_balances || bucketsRes?.buckets || [];
-                  if (Array.isArray(buckets) && buckets.length > 0) {
-                    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                    const boosterBuckets = buckets.filter((b: any) =>
-                      String(b.name || b.description || "")
-                        .toLowerCase()
-                        .includes("booster")
-                    );
-                    if (boosterBuckets.length > 0) {
-                      metric.activeBoostersCount = boosterBuckets.length;
-                      metric.activeBoostersGb = boosterBuckets.reduce(
-                        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                        (acc: number, b: any) =>
-                          acc + (b.remaining ? kbToGb(Number(b.remaining)) : 0),
-                        0
-                      );
-                    }
-                  }
-                } catch {}
-
-                // Check local/persisted booster sync for this line
-                const boosterInfo = getBoosterSummary(lineId);
-                if (boosterInfo.count > 0) {
-                  metric.activeBoostersCount = Math.max(
-                    metric.activeBoostersCount,
-                    boosterInfo.count
-                  );
-                  metric.activeBoostersGb = Number(
-                    (metric.activeBoostersGb + boosterInfo.totalGb).toFixed(1)
-                  );
-                  metric.dataTotal = Number(
-                    (metric.dataTotal + boosterInfo.totalGb).toFixed(1)
-                  );
-                  metric.dataRemaining = Number(
-                    (metric.dataRemaining + boosterInfo.totalGb).toFixed(1)
-                  );
-                }
-
-                newMetricsMap[lineId] = metric;
-
-                const renewDate = endAt.toLocaleDateString("en-GB", {
-                  day: "numeric",
-                  month: "short",
-                });
-                const renewDateFull = endAt.toLocaleDateString("en-GB", {
-                  day: "numeric",
-                  month: "short",
-                  year: "numeric",
-                });
-                const msPerDay = 1000 * 60 * 60 * 24;
-                const daysUntilRenew = Math.max(
-                  0,
-                  Math.ceil((endAt.getTime() - now.getTime()) / msPerDay)
-                );
-                const cycleTotalDays = Math.max(
-                  1,
-                  Math.round((endAt.getTime() - startAt.getTime()) / msPerDay) + 1
-                );
-                const cycleCompletedDays = Math.max(
-                  1,
-                  Math.min(
-                    cycleTotalDays - 1,
-                    Math.floor((now.getTime() - startAt.getTime()) / msPerDay)
-                  )
-                );
-
-                return {
-                  id: lineId,
-                  number: formatUkNumber(line.mdn),
-                  planName,
-                  status,
-                  isPrimary: isPrimaryLine(line) || idx === 0,
-                  isUnlimited: planName.toLowerCase().includes("unlimited"),
-                  renewDate,
-                  renewDateFull,
-                  daysUntilRenew,
-                  cycleStartLabel: startAt.toLocaleDateString("en-GB", {
-                    day: "numeric",
-                    month: "short",
-                  }),
-                  cycleEndLabel: endAt.toLocaleDateString("en-GB", {
-                    day: "numeric",
-                    month: "short",
-                  }),
-                  cycleEndWithYear: endAt.toLocaleDateString("en-GB", {
-                    day: "numeric",
-                    month: "short",
-                    year: "numeric",
-                  }),
-                  cycleTotalDays,
-                  cycleCompletedDays,
-                  cycleStartDate: startAt,
-                };
-              })
-            );
-
-            setLines(loadedLines);
-            setMetricsByLine(newMetricsMap);
-            setUnreadNotifications(loadedLines.length);
-
-            let initialLineId = "";
-            if (typeof window !== "undefined") {
-              const params = new URLSearchParams(window.location.search);
-              const qLineId = params.get("lineId");
-              if (qLineId && loadedLines.some((l) => l.id === qLineId)) {
-                initialLineId = qLineId;
-              }
-            }
-            if (!initialLineId) {
-              const primary = loadedLines.find((l) => l.isPrimary) || loadedLines[0];
-              if (primary) initialLineId = primary.id;
-            }
-            setSelectedLineId(initialLineId);
-          }
-        } catch (e) {
-          console.warn("Error fetching user lines for usage page:", e);
-        }
       }
 
-      // Merge BeQuick lines, Django Transatel lines, and fallback
+      // Merge Django Transatel lines, and fallback
       setLines((current) => {
         const combined = [...current];
         for (const ol of orderLines) {
@@ -878,6 +557,12 @@ export default function UsageAndAllowancesPage() {
           return combined;
         }
 
+        // Only real lines are shown. No line or usage is made up from the saved phone number any more.
+        setSelectedLineId("");
+        setMetricsByLine({});
+        setUnreadNotifications(0);
+        return [];
+        /* Old fallback (made up a line, with example usage numbers, from the saved phone number), kept for reference:
         const fallback = getFallbackUserLine(userData);
         if (!fallback) {
           setSelectedLineId("");
@@ -962,6 +647,7 @@ export default function UsageAndAllowancesPage() {
           setSelectedLineId(primaryLine.id);
           setUnreadNotifications(1);
           return [primaryLine];
+        */
       });
     } finally {
       setIsLoading(false);
@@ -1385,7 +1071,7 @@ export default function UsageAndAllowancesPage() {
                               {ln.number} · {ln.planName}
                             </div>
                             <div className="text-[11px] text-[#5E6E8C] truncate">
-                              {ln.status} · Renews {ln.renewDate}
+                              <StatusPill status={ln.status} /> · Renews {ln.renewDate}
                             </div>
                           </div>
                         </div>
@@ -2595,7 +2281,7 @@ export default function UsageAndAllowancesPage() {
 
                     <div className="pt-4">
                       <Link
-                        href="/roaming-and-coverage"
+                        href="/roaming/rates"
                         className="inline-flex items-center gap-1 text-xs font-semibold text-[#B8144A] hover:underline"
                       >
                         <span>Full country rates</span>

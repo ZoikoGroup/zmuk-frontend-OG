@@ -6,6 +6,7 @@ import Footer from "./components/footer";
 import { CartProvider } from "./context/CartContext";
 import ChatbotWidget from "./components/ChatbotWidget";
 import BlackFridayPopup from "./components/BlackFridayPopup";
+import HolidayPopup from "./components/HolidayPopup";
 
 const geistSans = Geist({
   variable: "--font-geist-sans",
@@ -20,6 +21,9 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: "Zoiko Mobile UK | Fast, Reliable Mobile Network",
   description: "Unlimited data, unlimited calls, and roaming free in 30+ countries.",
+  verification: {
+    google: "9m2TWbQDHstWmpR7D5f9LWcq-t_AF7vB7XeZ7DsXPJY",
+  },
   openGraph: {
     title: "Zoiko Mobile UK | Fast, Reliable Mobile Network",
     description: "Unlimited data, unlimited calls, and roaming free in 30+ countries.",
@@ -48,6 +52,7 @@ export default function RootLayout({
           <Footer />
           <ChatbotWidget />
           <BlackFridayPopup />
+          <HolidayPopup />
         </CartProvider>
       </body>
     </html>

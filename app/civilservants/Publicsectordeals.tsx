@@ -427,7 +427,7 @@ export default function Publicsectordeals() {
 
           <div className="mt-8 text-center">
             <Link
-              href="/plans"
+              href="/sim-only-plans"
               className="inline-flex items-center gap-1 rounded-full border border-[#D6075A] bg-white px-6 py-2.5 text-sm font-bold text-[#D6075A] hover:bg-[#FFF1F5]"
             >
               Explore all SIM-only plans <ChevronRight size={14} />
@@ -928,7 +928,7 @@ function NomineesSection({
 //               Take advantage of this exclusive offer and enjoy significant savings on your mobile plan. Browse our
 //               plans today and start saving with Zoiko Mobile.
 //             </p>
-//             <button onClick={()=>router.push("/plans")} className="rounded-md cursor-pointer border border-green-600 px-6 py-2.5 text-sm font-semibold text-green-600 transition-colors hover:bg-green-50 dark:hover:bg-gray-700">
+//             <button onClick={()=>router.push("/sim-only-plans")} className="rounded-md cursor-pointer border border-green-600 px-6 py-2.5 text-sm font-semibold text-green-600 transition-colors hover:bg-green-50 dark:hover:bg-gray-700">
 //               Browse Plans Now
 //             </button>
 //           </div>

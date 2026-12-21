@@ -18,7 +18,7 @@ const SUBJECT_OPTIONS = [
 type SubjectOption = (typeof SUBJECT_OPTIONS)[number] | "";
 
 const emergencies = [
-  { title: "Lost or Stolen Phone", desc: "Call 333 immediately to suspend your service" },
+  { title: "Lost or Stolen Phone", desc: "Contact our team from another phone to request a block on your mobile service" },
   { title: "Network Emergency", desc: "Report critical network issues 24/7" },
   { title: "Fraud Alert", desc: "Report suspicious activity immediately" },
 ];
@@ -63,9 +63,9 @@ const offices = [
 const topics = [
   { icon: "/images/Contact form/💳.png", title: "Account & Billing", desc: "Payment methods, billing queries, and account management", href:"/dashboard" },
   { icon: "/images/Contact form/📶.png", title: "Network & Coverage", desc: "Signal issues, network coverage, and connectivity problems", href:"https://ee.co.uk/help/mobile-coverage-checker" },
-  { icon: "/images/Contact form/🌍.png", title: "Roaming & International", desc: "International calls, roaming setup, and data charges abroad", href:"/roaming-and-coverage" },
-  { icon: "/images/Contact form/📞.png", title: "Call & Text Charges", desc: "Call rates, international charges, and premium services", href:"/plans" },
-  { icon: "/images/Contact form/📅.png", title: "Plans & Packages", desc: "Day pass options, roaming plans, and service upgrades", href:"/plans" },
+  { icon: "/images/Contact form/🌍.png", title: "Roaming & International", desc: "International calls, roaming setup, and data charges abroad", href:"/roaming/rates" },
+  { icon: "/images/Contact form/📞.png", title: "Call & Text Charges", desc: "Call rates, international charges, and premium services", href:"/sim-only-plans" },
+  { icon: "/images/Contact form/📅.png", title: "Plans & Packages", desc: "Day pass options, roaming plans, and service upgrades", href:"/sim-only-plans" },
   { icon: "/images/Contact form/📱.png", title: "SIM & Device Setup", desc: "SIM activation, device configuration, and technical support", href:"/activate-your-sim" },
 ];
 
@@ -554,7 +554,7 @@ export default function ContactUs() {
               <select
                 id="subject" name="subject"
                 value={form.subject} onChange={handleChange} onBlur={handleBlur}
-                className={getFieldClass("subject")}
+                className={`${getFieldClass("subject")} rounded-xl!`}
                 aria-invalid={!!(touched.subject && errors.subject)}
                 aria-describedby={errors.subject ? "subject-error" : undefined}
               >
@@ -675,13 +675,13 @@ export default function ContactUs() {
               <div>
                 <div className="flex items-center gap-2"><Phone /><p className="text-sm font-bold text-gray-800 dark:text-white">Call Us Now</p></div>
                 <p className="mt-1 text-sm text-gray-600 dark:text-gray-400"><strong className="font-semibold">333</strong> (from Zoiko mobile)</p>
-                <p className="text-sm text-gray-600 dark:text-gray-400"><strong className="font-semibold">0333 004 0333</strong> (other networks)</p>
-                <span className="mt-2 inline-block rounded-full border border-[#1f9d6b]/40 px-3 py-1 text-xs font-medium text-[#0e8f74]">Available 24/7</span>
+                <p className="text-sm text-gray-600 dark:text-gray-400"><strong className="font-semibold">+44 207 164 6399</strong> (other networks)</p>
+                <span className="mt-2 inline-block rounded-full border border-[#1f9d6b]/40 px-3 py-1 text-xs font-medium text-[#0e8f74]">Mon–Fri 08:00–20:00, Sat 09:00–17:00 (UK time)</span>
               </div>
               <div>
                 <div className="flex items-center gap-2"><Chat /><p className="text-sm font-bold text-gray-800 dark:text-white">Live Chat</p></div>
                 <p className="mt-1 text-sm text-gray-600 dark:text-gray-400">Instant support online</p>
-                <span className="mt-2 inline-block rounded-full border border-[#1f9d6b]/40 px-3 py-1 text-xs font-medium text-[#0e8f74]">Available 24/7</span>
+                <span className="mt-2 inline-block rounded-full border border-[#1f9d6b]/40 px-3 py-1 text-xs font-medium text-[#0e8f74]">Mon–Fri 08:00–20:00, Sat 09:00–17:00 (UK time)</span>
               </div>
               <div>
                 <div className="flex items-center gap-2"><Mail /><p className="text-sm font-bold text-gray-800 dark:text-white">Email Support</p></div>

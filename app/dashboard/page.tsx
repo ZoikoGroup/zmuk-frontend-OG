@@ -26,9 +26,9 @@ import {
   ComparePlansModal,
 } from "./components/DashboardModals";
 
-// Real BeQuick API Helper
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-import beQuick from "../utils/dasdbeQuickApi";
+
+import { getLines } from "./add-new-number/addLineApi";
+import { listSavedCards } from "../utils/savedCardsApi";
 import {
   getFallbackUserLine,
   getBoosterSummary,
@@ -170,7 +170,7 @@ export default function DashboardPage() {
     setTimeout(() => setToast(null), 3500);
   };
 
-  // ── Fetch session & Live BeQuick Data ──
+  // ── Fetch session & live data from our backend ──
   const loadDynamicDashboard = useCallback(async () => {
     try {
       const now = new Date();
@@ -242,7 +242,7 @@ export default function DashboardPage() {
       setLastPaymentDate("—");
 
       let foundSubscriberId: string | number | null = null;
-      let fetchedOrders: BillItem[] = [];
+      const fetchedOrders: BillItem[] = []; // (never reassigned)
 
       const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 
@@ -333,193 +333,61 @@ export default function DashboardPage() {
         setLastPaymentDate(fetchedOrders[0].billDate);
       }
 
-      // 2. Query BeQuick subscriber by email if not found in Django
-      if (!foundSubscriberId) {
+      // Lines come only from OUR backend (GET /api/v1/lines/, below);
+      // bills/orders come from the backend order lists above.
+      if (foundSubscriberId) setSubscriberId(foundSubscriberId);
+
+      if (token) {
         try {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const subRes = (await beQuick.getSubscriberByEmail(email)) as any;
-          if (subRes && subRes.subscriber_id) {
-            foundSubscriberId = subRes.subscriber_id;
+          const ld = await getLines();
+          const mapped: LineOption[] = (ld?.lines || []).map((l, idx) => {
+            const raw = l.msisdn || "";
+            const local = raw.startsWith("44") ? "0" + raw.slice(2) : raw;
+            return {
+              id: l.id,
+              number: raw
+                ? local.length === 11 && local.startsWith("0")
+                  ? `${local.slice(0, 5)} ${local.slice(5)}`
+                  : local
+                : "Number pending",
+              planName: l.plan?.name || "Zoiko SIM Plan",
+              status:
+                l.status === "active"
+                  ? "Active"
+                  : l.status === "pending_activation"
+                    ? l.port_request
+                      ? "Waiting for porting"
+                      : "Waiting for activation"
+                    : l.status === "suspended"
+                      ? "Paused"
+                      : "Ended",
+              simType: l.sim?.type === "esim" ? "eSIM" : "Physical SIM",
+              renewDate: l.term ? `${l.term} plan` : "—",
+              isPrimary: idx === 0,
+            };
+          });
+          // Orders that are paid but not a line yet. Unpaid, failed or refunded orders are not shown.
+          const pendingOrders: LineOption[] = (ld?.pending_orders || [])
+            .filter((o) => o.payment_status === "paid")
+            .map((o) => ({
+              id: `order-${o.order_reference}`,
+              number: "Number pending",
+              planName: "Zoiko SIM Plan",
+              status: "Order in progress",
+              simType: o.sim_type === "esim" ? "eSIM" : "Physical SIM",
+              renewDate: "—",
+            }));
+          const all = [...mapped, ...pendingOrders];
+          if (all.length > 0) {
+            setLines(all);
+            setActiveLineId((prev) => (all.some((l) => l.id === prev) ? prev : all[0].id));
           }
-        } catch (e) {
-          console.warn("Could not query BeQuick subscriber:", e);
+        } catch {
+          // no lines from the backend
         }
       }
 
-      // 3. If subscriber found, fetch live lines & details
-      if (foundSubscriberId) {
-        setSubscriberId(foundSubscriberId);
-
-        // Fetch User Lines
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const bqLines = ((await beQuick.getUserLines(foundSubscriberId)) || []) as any[];
-          if (bqLines && bqLines.length > 0) {
-            const newMetrics: Record<string, { remaining: number; total: number; used: number }> = {};
-            const newRoaming: Record<string, { remaining: number; total: number; used: number }> = {};
-
-            const loadedLines: LineOption[] = await Promise.all(
-              bqLines.map(async (line: any, idx: number) => {
-                const lineId = String(line.id);
-                let planName = line.device_name || "Zoiko SIM Plan";
-                let renewDate = "Monthly";
-                const simType = isEsim(line) ? "eSIM" : "SIM card";
-                const status = niceStatus(line.status);
-                let lineMetric = { remaining: 15, total: 30, used: 15 };
-                let roamingMetric = { remaining: 5, total: 5, used: 0 };
-
-                try {
-                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                  const details = (await beQuick.getPlanDetails(line.id, true)) as any;
-                  if (details?.current_plans?.[0]?.name) {
-                    planName = details.current_plans[0].name;
-                  }
-                  if (details?.service_period?.end_at) {
-                    const endDate = new Date(details.service_period.end_at);
-                    renewDate = endDate.toLocaleDateString("en-GB", {
-                      day: "numeric",
-                      month: "short",
-                    });
-                    const diffDays = Math.ceil(
-                      (endDate.getTime() - Date.now()) / (1000 * 60 * 60 * 24)
-                    );
-                    setCycleDaysLeft(Math.max(0, diffDays));
-                  }
-
-                  if (details?.usage_summary?.data) {
-                    const d = details.usage_summary.data;
-                    const tot = d.total ? kbToGb(Number(d.total)) : 30;
-                    const usd = d.used ? kbToGb(Number(d.used)) : 0;
-                    const rem =
-                      d.remaining !== undefined
-                        ? kbToGb(Number(d.remaining))
-                        : Math.max(0, tot - usd);
-                    lineMetric = {
-                      remaining: rem,
-                      total: tot || 30,
-                      used: usd,
-                    };
-                  }
-
-                  if (details?.usage_summary?.international_data) {
-                    const id = details.usage_summary.international_data;
-                    const tot = id.total ? kbToGb(Number(id.total)) : 5;
-                    const usd = id.used ? kbToGb(Number(id.used)) : 0;
-                    const rem =
-                      id.remaining !== undefined
-                        ? kbToGb(Number(id.remaining))
-                        : Math.max(0, tot - usd);
-                    roamingMetric = {
-                      remaining: rem,
-                      total: tot || 5,
-                      used: usd,
-                    };
-                  }
-                } catch (e) {
-                  console.warn("Could not fetch plan details for line", line.id, e);
-                }
-
-                // Synchronize stored boosters for this line
-                const boosterInfo = getBoosterSummary(lineId);
-                if (boosterInfo.count > 0) {
-                  lineMetric.total = Number(
-                    (lineMetric.total + boosterInfo.totalGb).toFixed(1)
-                  );
-                  lineMetric.remaining = Number(
-                    (lineMetric.remaining + boosterInfo.totalGb).toFixed(1)
-                  );
-                }
-
-                newMetrics[lineId] = lineMetric;
-                newRoaming[lineId] = roamingMetric;
-
-                return {
-                  id: lineId,
-                  number: formatUkNumber(line.mdn),
-                  planName,
-                  simType,
-                  status,
-                  renewDate,
-                  isPrimary: isPrimary(line) || idx === 0,
-                };
-              })
-            );
-
-            setLines(loadedLines);
-            setDataMetrics(newMetrics);
-            setRoamingMetrics(newRoaming);
-
-            const primary = loadedLines.find((l) => l.isPrimary) || loadedLines[0];
-            if (primary) {
-              setActiveLineId(primary.id);
-            }
-          }
-        } catch (e) {
-          console.warn("Error fetching user lines:", e);
-        }
-
-        // Fetch Current Bill
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const bill = (await beQuick.getCurrentBill(foundSubscriberId)) as any;
-          if (bill) {
-            const tot = Number(bill.total || 0);
-            setNextCollectionAmount(tot);
-            setMonthlyPlanCharges(tot);
-            if (bill.closed_at || bill.due_at) {
-              const bd = new Date(bill.closed_at || bill.due_at);
-              setNextCollectionDate(
-                bd.toLocaleDateString("en-GB", {
-                  day: "numeric",
-                  month: "short",
-                  year: "numeric",
-                })
-              );
-            }
-            if (bill.past_due && tot > 0) {
-              setOutstandingBalance(tot);
-            }
-          }
-        } catch (e) {
-          console.warn("Error fetching current bill:", e);
-        }
-
-        // Fetch Orders
-        if (fetchedOrders.length === 0) {
-          try {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const ordRes = (await beQuick.getOrders(foundSubscriberId)) as any;
-            const list = ordRes?.orders || ordRes?.data || [];
-            if (list.length > 0) {
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              fetchedOrders = list.map((o: any) => ({
-                id: String(o.id || o.order_id),
-                billDate: o.created_at
-                  ? new Date(o.created_at).toLocaleDateString("en-GB", {
-                      day: "numeric",
-                      month: "short",
-                      year: "numeric",
-                    })
-                  : "Recent",
-                period: "Monthly cycle",
-                amount: Number(o.amount || o.total || 0),
-                status: (o.status || "Settled") as "Settled" | "Refunded" | "Pending",
-                subNote: o.description || "Zoiko Subscription",
-              }));
-            }
-          } catch (e) {
-            console.warn("Error fetching orders:", e);
-          }
-        }
-
-        if (fetchedOrders.length > 0) {
-          setBillsList(fetchedOrders);
-          setLastPaymentAmount(fetchedOrders[0].amount);
-          setLastPaymentDate(fetchedOrders[0].billDate);
-        }
-      }
-
-      // If no BeQuick telecom lines were returned yet, check if dynamic primary line exists
+      /* Old fallback (made up a line and usage from the saved phone number), kept for reference:
       setLines((current) => {
         if (current.length === 0) {
           const fallback = getFallbackUserLine(userData);
@@ -573,10 +441,25 @@ export default function DashboardPage() {
         return current;
       });
 
+      */
+
       // Dynamically resolve payment method without any hardcoded card or bank numbers
+      // Saved payment method now comes from the backend (/api/v1/payment-methods/),
+      // not browser storage. Guests / feature-off / errors fall back to "none".
       let pmType = "No payment method";
       let pmNote = "linked yet";
-      let mandateActive = false;
+      const mandateActive = false;
+      try {
+        const saved = await listSavedCards();
+        const card = saved.payment_methods.find((c) => c.is_default) || saved.payment_methods[0];
+        if (saved.enabled && card) {
+          const brand = card.brand ? card.brand.charAt(0).toUpperCase() + card.brand.slice(1) : "Card";
+          pmType = brand;
+          pmNote = `ending ••${card.last4}${card.expired ? " (expired)" : ""}`;
+        }
+      } catch {}
+
+      /* Old browser-storage version (zoiko_saved_bank / zoiko_saved_card), kept for reference:
 
       if (typeof window !== "undefined") {
         const storedBank = localStorage.getItem("zoiko_saved_bank");
@@ -603,6 +486,8 @@ export default function DashboardPage() {
         }
       }
 
+      */
+
       setPaymentMethodInfo({
         method: pmType,
         note: pmNote,
@@ -618,7 +503,8 @@ export default function DashboardPage() {
 
   // Initial data load on mount & live cross-tab/page synchronization
   useEffect(() => {
-    loadDynamicDashboard();
+    // Deferred one tick so the effect itself does not set state synchronously.
+    void Promise.resolve().then(loadDynamicDashboard);
     const handleSync = () => loadDynamicDashboard();
     window.addEventListener("zoiko-booster-updated", handleSync);
     window.addEventListener("zoiko-lines-updated", handleSync);
@@ -671,6 +557,10 @@ export default function DashboardPage() {
 
   // ── Booster purchase handler ──
   const handleApplyBooster = (addedGb: number, cost: number) => {
+    // Needs backend support — shown as upcoming until then (nothing is changed locally).
+    showToast("Buying data boosters here is upcoming — available soon.", "info");
+
+    /* Old local-only version (changed browser state only, no backend), kept for reference:
     const targetId = currentLine.id || "primary-line-1";
     recordBoosterPurchase({
       addedGb,
@@ -692,6 +582,7 @@ export default function DashboardPage() {
     });
     setNextCollectionAmount((prev) => Number((prev + cost).toFixed(2)));
     showToast(`Successfully added +${addedGb} GB booster to ${currentLine.number}!`);
+    */
   };
 
   // ── Add new number handler ──
@@ -711,20 +602,6 @@ export default function DashboardPage() {
     const updated = [...lines, newLine];
     setLines(updated);
 
-    if (subscriberId) {
-      try {
-        beQuick
-          .createDeviceLine({
-            subscriber_id: subscriberId,
-            mdn: formattedNum.replace(/\s+/g, ""),
-            device_name: newNum.planName,
-            is_esim: newNum.simType.toLowerCase().includes("esim"),
-            status: "active",
-          })
-          .catch(() => {});
-      } catch {}
-    }
-
     setDataMetrics((prev) => ({
       ...prev,
       [newId]: { remaining: planGb, total: planGb, used: 0 },
@@ -739,8 +616,12 @@ export default function DashboardPage() {
 
   // ── Switch / upgrade plan handler ──
   const handleSelectPlan = (planName: string, planGb: number, price: number) => {
+    // Needs backend support — shown as upcoming until then (nothing is changed locally).
+    showToast("Changing plan from here is upcoming — available soon.", "info");
+
+    /* Old local-only version (changed browser state only, no backend), kept for reference:
     if (!currentLine.id) {
-      router.push("/plans");
+      router.push("/sim-only-plans");
       return;
     }
     setLines((prev) =>
@@ -761,49 +642,30 @@ export default function DashboardPage() {
     setMonthlyPlanCharges(price);
     setNextCollectionAmount(price);
     showToast(`Switched ${currentLine.number} to ${planName} (£${price.toFixed(2)}/mo)!`);
+    */
   };
 
   // ── Toggle pause / resume line ──
   const handleTogglePauseLine = (id: string) => {
-    setLines((prev) => {
-      const updated = prev.map((l) => {
-        if (l.id === id) {
-          const isPaused = (l.status || "").toLowerCase() === "paused";
-          return { ...l, status: isPaused ? "Active" : "Paused" };
-        }
-        return l;
-      });
-      const target = updated.find((l) => l.id === id);
-      showToast(
-        target?.status === "Paused"
-          ? `Paused line ${target?.number}. Service temporarily disabled.`
-          : `Resumed line ${target?.number}. Service active.`
-      );
-      return updated;
-    });
+    // Needs backend support — shown as upcoming until then (nothing is changed locally).
+    showToast("Pausing or resuming a line is upcoming — available soon.", "info");
+
+    
   };
 
   // ── Set primary line ──
   const handleSetPrimaryLine = (id: string) => {
-    setLines((prev) => {
-      const updated = prev.map((l) => ({ ...l, isPrimary: l.id === id }));
-      const target = updated.find((l) => l.id === id);
-      showToast(`Set ${target?.number} as primary account line.`);
-      return updated;
-    });
+    // Needs backend support — shown as upcoming until then (nothing is changed locally).
+    showToast("Setting a primary line is upcoming — available soon.", "info");
+
+ 
   };
 
   // ── Delete / unlink line ──
   const handleDeleteLine = (id: string) => {
-    setLines((prev) => {
-      const target = prev.find((l) => l.id === id);
-      const updated = prev.filter((l) => l.id !== id);
-      if (activeLineId === id && updated.length > 0) {
-        setActiveLineId(updated[0].id);
-      }
-      showToast(`Unlinked ${target?.number || "line"} from account.`, "info");
-      return updated;
-    });
+    // Needs backend support — shown as upcoming until then (nothing is changed locally).
+    showToast("Removing a line is upcoming — available soon.", "info");
+
   };
 
   // ── 2FA Toggle ──
@@ -927,12 +789,12 @@ export default function DashboardPage() {
             onClearNotifications={() => setUnreadNotifications(0)}
             subscriberId={subscriberId}
             activeLineId={currentLine.id}
-            onAddNewNumber={() => router.push("/dashboard/add-device")}
+            onAddNewNumber={() => router.push("/dashboard/add-new-number")}
             onManageNumbers={() => router.push("/dashboard/my-mobile-numbers")}
             onOpenBoosterModal={() => setBoosterOpen(true)}
           />
 
-          {/* If logged in but no active BeQuick lines */}
+          {/* If logged in but no lines from the backend */}
           {!isDemo && lines.length === 0 && (
             <div className="w-full p-4 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
               <div>
@@ -954,7 +816,7 @@ export default function DashboardPage() {
                 </button>
                 <button
                   type="button"
-                  onClick={() => router.push("/30-day-plan")}
+                  onClick={() => router.push("/sim-only-plans/30-day")}
                   className="px-3.5 py-1.5 bg-white border border-amber-300 text-amber-800 text-xs font-semibold rounded-xl hover:bg-amber-100 transition cursor-pointer"
                 >
                   Browse Plans
@@ -1029,6 +891,7 @@ export default function DashboardPage() {
               <RoamingTravelCard
                 hasActivePlan={displayLines.length > 0}
                 roamingAllowanceGb={currentRoaming.total}
+                activeLineId={currentLine.id}
               />
             </div>
           </div>
@@ -1130,7 +993,7 @@ export default function DashboardPage() {
         onSetPrimaryLine={handleSetPrimaryLine}
         onTogglePauseLine={handleTogglePauseLine}
         onDeleteLine={handleDeleteLine}
-        onAddNewNumber={() => router.push("/dashboard/add-device")}
+        onAddNewNumber={() => router.push("/dashboard/add-new-number")}
       />
 
       <ReportActivityModal
@@ -1232,13 +1095,13 @@ export function SecurityPageOld() {
 
   const dummyPageLinks = [
     { label: "Manage Devices", href: "/devices" },
-    { label: "Roaming & Add-ons", href: "/recharge" },
+    { label: "Roaming & Add-ons", href: "/top-up" },
     { label: "Data Boosters", href: "/data-only-plans" },
     { label: "SIM Swap Request", href: "/sim-check" },
   ];
 
   const bottomNavItems = [
-    { label: "Help & Support", icon: HelpCircle, href: "/help-support" },
+    { label: "Help & Support", icon: HelpCircle, href: "/support" },
     {
       label: "Terms and Conditions",
       icon: ShieldCheck,

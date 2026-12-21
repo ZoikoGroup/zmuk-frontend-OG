@@ -267,11 +267,13 @@ const Modal = ({
 const API_BASE = process.env.NEXT_PUBLIC_API_URL ?? "";
 const CHECKOUT_STATUS_URL = (ref: string) => `${API_BASE}/api/v1/checkout/order-status/${ref}/`;
 
-async function pollCheckoutOrderStatus(ref: string): Promise<boolean> {
+async function pollCheckoutOrderStatus(ref: string, statusToken = ""): Promise<boolean> {
   const maxAttempts = 10;
   for (let i = 0; i < maxAttempts; i++) {
     try {
-      const res = await fetch(CHECKOUT_STATUS_URL(ref));
+      const res = await fetch(CHECKOUT_STATUS_URL(ref), {
+        headers: statusToken ? { "X-Checkout-Status-Token": statusToken } : {},
+      });
       if (res.ok) {
         const d = await res.json();
         if (d.processed) return true;
@@ -292,6 +294,8 @@ export default function CheckoutPage() {
   const stripePromise = loadStripe(process.env.NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY ?? "");
   const [clientSecret, setClientSecret] = useState("");
   const [orderRef, setOrderRef] = useState("");
+  // Order-status token from create-intent (in memory only), sent as X-Checkout-Status-Token.
+  const [statusToken, setStatusToken] = useState("");
   const [showThankYou, setShowThankYou] = useState(false);
   const [cart, setCart] = useState<CartItem[]>([]);
   const [coupon, setCoupon] = useState("");
@@ -573,6 +577,7 @@ export default function CheckoutPage() {
           if (d.clientSecret) {
             setClientSecret(d.clientSecret);
             setOrderRef(d.order_ref || "");
+            setStatusToken(d.statusToken || "");
           }
         })
         .catch(() => {});
@@ -705,7 +710,7 @@ export default function CheckoutPage() {
         return;
       }
 
-      const processed = await pollCheckoutOrderStatus(orderRef);
+      const processed = await pollCheckoutOrderStatus(orderRef, statusToken);
 
       if (!processed) {
         setOrderError(

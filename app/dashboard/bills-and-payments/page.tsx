@@ -2,6 +2,8 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useRouter } from "next/navigation";
+import SavedCardsPanel from "./SavedCardsPanel";
+import type { SavedCardsList } from "../../utils/savedCardsApi";
 import {
   RefreshCw,
   Clock,
@@ -49,11 +51,7 @@ import {
   ComparePlansModal,
 } from "../components/DashboardModals";
 
-// Real BeQuick API Helper
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-import beQuick from "../../utils/dasdbeQuickApi";
 import {
-  getFallbackUserLine,
   getBoosterSummary,
   recordBoosterPurchase,
 } from "../../utils/dashboardSync";
@@ -66,7 +64,8 @@ import {
   validateUkAccountNumber,
   validateName,
 } from "../../utils/validators";
-import { fetchZoikoNexBills } from "../../utils/zoikoNexApi";
+import { fetchZoikoNexBills, ZOIKONEX_CONFIG } from "../../utils/zoikoNexApi";
+import { StatusPill } from "../components/LineStatusPill";
 
 export interface BillingLineItem {
   id: string;
@@ -92,6 +91,12 @@ export interface IssuedBillItem {
   isEstimate?: boolean;
 }
 
+// The old local "saved card" (typed into our own inputs, kept only in this browser) is switched off.
+// Saved cards now come from the backend and are added through Stripe (see SavedCardsPanel).
+const SHOW_OLD_LOCAL_CARD = false;
+// Direct Debit box is not in the Figma payment-methods card; flip to true to bring it back.
+const SHOW_DD_BOX = false;
+
 export interface SavedCardMethod {
   id: string;
   brand: string;
@@ -108,25 +113,6 @@ function formatUkNumber(mdn?: string | number): string {
     return `${s.slice(0, 5)} ${s.slice(5)}`;
   }
   return String(mdn);
-}
-
-function niceStatus(status?: string): string {
-  switch ((status || "").toLowerCase()) {
-    case "active":
-      return "Active";
-    case "inactive":
-    case "paused":
-    case "suspended":
-      return "Paused";
-    case "cancelled":
-    case "terminated":
-      return "Inactive";
-    case "draft":
-    case "pending":
-      return "Pending";
-    default:
-      return status ? status.charAt(0).toUpperCase() + status.slice(1) : "Inactive";
-  }
 }
 
 export default function BillsAndPaymentsPage() {
@@ -154,11 +140,13 @@ export default function BillsAndPaymentsPage() {
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
 
   // ── Dynamic Bills & Payment Methods State ──
-  const [billsHistory, setBillsHistory] = useState<IssuedBillItem[]>([]);
+  const [billsHistoryRaw, setBillsHistory] = useState<IssuedBillItem[]>([]);
   const [accountCredit, setAccountCredit] = useState<number>(0);
   const [bankLast2, setBankLast2] = useState<string>("—");
   const [mandateStatusLabel, setMandateStatusLabel] = useState<string>("Not set up");
   const [mandateRefSuffix, setMandateRefSuffix] = useState<string>("—");
+  // Bills, balance, charges and spend need the billing system (ZoikoNex). Until it is connected they are shown as "Upcoming".
+  const showBillingUpcoming = !ZOIKONEX_CONFIG.IS_CONNECTED;
   const [savedCard, setSavedCard] = useState<SavedCardMethod | null>(null);
 
   // ── Interactive Section Controls ──
@@ -174,7 +162,7 @@ export default function BillsAndPaymentsPage() {
   const [itemisedBillsPref, setItemisedBillsPref] = useState<string>("By category");
 
   // ── Extra Out-of-Plan Spend State ──
-  const [extraSpend, setExtraSpend] = useState<{
+  const [extraSpendRaw, setExtraSpend] = useState<{
     boosters: number;
     roaming: number;
     international: number;
@@ -185,6 +173,18 @@ export default function BillsAndPaymentsPage() {
     international: 0,
     premium: 0,
   });
+  // Orders were being shown as bills and boosters as spend. Until billing is connected both stay empty.
+  const billsHistory = useMemo(
+    () => (showBillingUpcoming ? [] : billsHistoryRaw),
+    [showBillingUpcoming, billsHistoryRaw]
+  );
+  const extraSpend = useMemo(
+    () =>
+      showBillingUpcoming
+        ? { boosters: 0, roaming: 0, international: 0, premium: 0 }
+        : extraSpendRaw,
+    [showBillingUpcoming, extraSpendRaw]
+  );
 
   // ── Modals State ──
   const [boosterOpen, setBoosterOpen] = useState<boolean>(false);
@@ -276,9 +276,11 @@ export default function BillsAndPaymentsPage() {
     const params = new URLSearchParams(window.location.search);
     const action = params.get("action");
     if (action === "bill-limit") {
-      setBillLimitModalOpen(true);
+      // was: setBillLimitModalOpen(true); (the limit was only saved in this browser)
+      showToast("Setting a bill limit is upcoming — available soon.", "info");
     } else if (action === "payment-method" || action === "direct-debit") {
-      setDdModalOpen(true);
+      // was: setDdModalOpen(true); (opened the local-only Direct Debit form)
+      setTimeout(() => paymentMethodsSectionRef.current?.scrollIntoView({ behavior: "smooth" }), 300);
     } else if (action === "card") {
       setCardModalOpen(true);
     }
@@ -327,7 +329,7 @@ export default function BillsAndPaymentsPage() {
     } catch {}
   };
 
-  // ── Fetch 100% Dynamic Billing, Lines, Statements & Payment Methods from Django & BeQuick APIs ──
+  // ── Fetch 100% Dynamic Billing, Lines, Statements & Payment Methods from Django APIs ──
   const loadBillingData = useCallback(async () => {
     setIsLoading(true);
     try {
@@ -544,103 +546,21 @@ export default function BillsAndPaymentsPage() {
         }
       }
 
-      // 2. Query BeQuick subscriber by email if not found in Django
-      if (!foundSubscriberId && email) {
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const subRes = (await beQuick.getSubscriberByEmail(email)) as any;
-          if (subRes && subRes.subscriber_id) {
-            foundSubscriberId = subRes.subscriber_id;
-          }
-        } catch (e) {
-          console.warn("Could not query BeQuick subscriber:", e);
-        }
-      }
-
-      // 3. If subscriber found, fetch real subscriber details, live lines, payment methods, and billing statements
+      // 3. If subscriber found, load bills from Django orders / ZoikoNex
       if (foundSubscriberId) {
         setSubscriberId(foundSubscriberId);
         const subDigits = String(foundSubscriberId).replace(/\D/g, "");
         setMandateRefSuffix(subDigits.slice(-4) || String(foundSubscriberId));
 
-        // 3a. Subscriber details
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const subDetails = (await beQuick.getSubscriberDetails(foundSubscriberId)) as any;
-          const subObj =
-            subDetails?.subscriber || subDetails?.subscribers?.[0] || subDetails;
-          if (subObj) {
-            const bqName = [subObj.first_name, subObj.last_name]
-              .filter(Boolean)
-              .join(" ")
-              .trim();
-            if (bqName) setUserName(bqName);
-            const creditVal = parseFloat(
-              subObj.credit_balance || subObj.wallet_balance || subObj.balance || "0"
-            );
-            if (!isNaN(creditVal) && creditVal >= 0) {
-              setAccountCredit(creditVal);
-            }
-          }
-        } catch {}
-
-        // 3b. Payment methods from BeQuick
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const pmRes = (await beQuick.getPaymentMethods(foundSubscriberId)) as any;
-          const pms = pmRes?.payment_methods || pmRes?.data || [];
-          if (Array.isArray(pms) && pms.length > 0) {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const cardPm = pms.find(
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              (m: any) => m.card_number || m.last_four || m.brand || m.card_type
-            ) || pms[0];
-
-            if (cardPm) {
-              const last4 = String(
-                cardPm.last_four ||
-                  cardPm.card_last4 ||
-                  (cardPm.card_number ? String(cardPm.card_number).slice(-4) : "")
-              );
-              const brand =
-                cardPm.brand ||
-                cardPm.card_type ||
-                cardPm.payment_type ||
-                "Saved card";
-              const expMonth = cardPm.expiration_month || cardPm.exp_month || "";
-              const expYear = cardPm.expiration_year || cardPm.exp_year || "";
-              const expiry =
-                expMonth && expYear
-                  ? `${String(expMonth).padStart(2, "0")}/${expYear}`
-                  : "Active";
-
-              if (last4) {
-                setSavedCard({
-                  id: String(cardPm.id || "pm-1"),
-                  brand: String(brand),
-                  last4,
-                  expiry,
-                });
-              }
-            }
-
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const bankPm = pms.find((m: any) => m.account_number || m.routing_number);
-            if (bankPm?.account_number) {
-              setBankLast2(String(bankPm.account_number).slice(-2));
-              setMandateStatusLabel("Active");
-            }
-          }
-        } catch {}
-
         // Check local storage for user-managed payment methods
         if (typeof window !== "undefined") {
-          const storedCard = localStorage.getItem("zoiko_saved_card");
+          const storedCard = SHOW_OLD_LOCAL_CARD ? localStorage.getItem("zoiko_saved_card") : null;
           if (storedCard) {
             try {
               setSavedCard(JSON.parse(storedCard));
             } catch {}
           }
+          /* Direct Debit is no longer read from browser storage (it was never a real mandate), kept for reference:
           const storedBank = localStorage.getItem("zoiko_saved_bank");
           if (storedBank) {
             try {
@@ -651,177 +571,10 @@ export default function BillsAndPaymentsPage() {
               }
             } catch {}
           }
+          */
         }
 
-        // 3c. Live User Lines from BeQuick
-        let loadedLines: BillingLineItem[] = [];
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const bqLines = ((await beQuick.getUserLines(foundSubscriberId)) || []) as any[];
-          if (bqLines && bqLines.length > 0) {
-            loadedLines = await Promise.all(
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              bqLines.map(async (line: any) => {
-                const lineId = String(line.id);
-                let planName = line.device_name || line.plan_name || "Zoiko Mobile Plan";
-                let renewDate = "—";
-                const status = niceStatus(line.status);
-                let price = Number(line.price || 0);
-
-                try {
-                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                  const details = (await beQuick.getPlanDetails(line.id, true)) as any;
-                  const currentPlan = details?.current_plans?.[0];
-                  if (currentPlan?.name) {
-                    planName = currentPlan.name;
-                  }
-                  if (currentPlan?.price !== undefined) {
-                    price = Number(currentPlan.price);
-                  }
-                  const matchedCataloguePlan = cataloguePlans.find(
-                    (cp) =>
-                      cp.name?.toLowerCase() === planName.toLowerCase() ||
-                      planName.toLowerCase().includes(cp.name?.toLowerCase() || "___")
-                  );
-                  if (!price && matchedCataloguePlan) {
-                    price = Number(
-                      matchedCataloguePlan.price_30 ||
-                        matchedCataloguePlan.final_price ||
-                        matchedCataloguePlan.price ||
-                        0
-                    );
-                  }
-                  if (details?.service_period?.end_at) {
-                    renewDate = new Date(
-                      details.service_period.end_at
-                    ).toLocaleDateString("en-GB", {
-                      day: "numeric",
-                      month: "short",
-                    });
-                  }
-                } catch {}
-
-                return {
-                  id: lineId,
-                  number: formatUkNumber(line.mdn),
-                  planName,
-                  monthlyPrice: Number(price.toFixed(2)),
-                  status,
-                  renewDate,
-                };
-              })
-            );
-            setLines(loadedLines);
-            setUnreadNotifications(loadedLines.length);
-            if (loadedLines.length > 0) {
-              setMandateStatusLabel("Active");
-            }
-          }
-        } catch (e) {
-          console.warn("Error fetching user lines:", e);
-        }
-
-        // 3d. Billing Statements & Orders from BeQuick
-        const statementsList: IssuedBillItem[] = [];
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const stmtRes = (await beQuick.request(
-            `/billing_statements?by_subscriber_id=${foundSubscriberId}`
-          )) as any;
-          const rawStatements = stmtRes?.data?.billing_statements || [];
-          if (Array.isArray(rawStatements) && rawStatements.length > 0) {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            rawStatements.forEach((stmt: any, idx: number) => {
-              const rawAmt =
-                stmt.total_cents != null
-                  ? Number(stmt.total_cents) / 100
-                  : Number(stmt.total || stmt.balance || 0);
-              const dtObj = stmt.closed_at || stmt.created_at || stmt.due_at
-                ? new Date(stmt.closed_at || stmt.created_at || stmt.due_at)
-                : now;
-              const issuedDate = dtObj.toLocaleDateString("en-GB", {
-                day: "numeric",
-                month: "short",
-                year: "numeric",
-              });
-              const dueShort = dtObj.toLocaleDateString("en-GB", {
-                day: "numeric",
-                month: "short",
-              });
-              const dueWeekday = dtObj.toLocaleDateString("en-GB", {
-                weekday: "long",
-              });
-              const monthShort = dtObj.toLocaleDateString("en-GB", {
-                month: "short",
-              });
-              const isOpen =
-                stmt.status?.toLowerCase() === "current" ||
-                stmt.state?.toLowerCase() === "open" ||
-                idx === 0;
-
-              statementsList.push({
-                id: String(stmt.id || `stmt-${idx}`),
-                reference: stmt.statement_number || `INV-${stmt.id || idx + 1}`,
-                amount: Number(rawAmt.toFixed(2)),
-                issuedDate,
-                dueDate: issuedDate,
-                dueShort,
-                dueWeekday,
-                periodLabel: stmt.billing_period || issuedDate,
-                monthShort,
-                status: isOpen ? "Issued" : "Paid",
-                isLatest: idx === 0,
-              });
-            });
-          }
-        } catch {}
-
-        // Also check BeQuick Orders if no billing_statements returned yet
-        if (statementsList.length === 0) {
-          try {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const ordRes = (await beQuick.getOrders(foundSubscriberId)) as any;
-            const list = ordRes?.orders || ordRes?.data || [];
-            if (Array.isArray(list) && list.length > 0) {
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              list.forEach((ord: any, idx: number) => {
-                const amt = Number(ord.amount || ord.total || 0);
-                const dtObj = ord.created_at ? new Date(ord.created_at) : now;
-                const issuedDate = dtObj.toLocaleDateString("en-GB", {
-                  day: "numeric",
-                  month: "short",
-                  year: "numeric",
-                });
-                const dueShort = dtObj.toLocaleDateString("en-GB", {
-                  day: "numeric",
-                  month: "short",
-                });
-                const dueWeekday = dtObj.toLocaleDateString("en-GB", {
-                  weekday: "long",
-                });
-                const monthShort = dtObj.toLocaleDateString("en-GB", {
-                  month: "short",
-                });
-                statementsList.push({
-                  id: String(ord.id || `bq-ord-${idx}`),
-                  reference: `INV-${ord.id || idx + 1}`,
-                  amount: Number(amt.toFixed(2)),
-                  issuedDate,
-                  dueDate: issuedDate,
-                  dueShort,
-                  dueWeekday,
-                  periodLabel: issuedDate,
-                  monthShort,
-                  status: idx === 0 ? "Issued" : "Paid",
-                  isLatest: idx === 0,
-                });
-              });
-            }
-          } catch {}
-        }
-
-        let combinedBills =
-          statementsList.length > 0 ? statementsList : djangoInvoices;
+        let combinedBills = djangoInvoices;
 
         if (combinedBills.length === 0) {
           try {
@@ -860,7 +613,7 @@ export default function BillsAndPaymentsPage() {
         setBillsHistory([]);
       }
 
-      // Merge BeQuick lines, Django Transatel lines, and fallback
+      // Merge Django Transatel lines and fallback
       setLines((current) => {
         const combined = [...current];
         for (const obl of orderBillingLines) {
@@ -873,6 +626,11 @@ export default function BillsAndPaymentsPage() {
           return combined;
         }
 
+        // Only real lines are shown. No line is made up from the saved phone number any more.
+        setUnreadNotifications(0);
+        return [];
+
+        /* Old fallback (made up an "Active" line from the saved phone number), kept for reference:
         const fallback = getFallbackUserLine(userData);
         if (!fallback) {
           setUnreadNotifications(0);
@@ -888,6 +646,7 @@ export default function BillsAndPaymentsPage() {
         };
         setUnreadNotifications(1);
         return [primaryLine];
+        */
       });
     } catch (err) {
       console.error("Failed to load dynamic billing data:", err);
@@ -937,9 +696,10 @@ export default function BillsAndPaymentsPage() {
   }, [lines, selectedAccountScope]);
 
   const totalPlanPrices = useMemo(() => {
+    if (showBillingUpcoming) return 0; // was: the plan prices were used as an invented bill / estimate
     const sum = visibleLines.reduce((acc, l) => acc + l.monthlyPrice, 0);
     return Number(sum.toFixed(2));
-  }, [visibleLines]);
+  }, [visibleLines, showBillingUpcoming]);
 
   const planBreakdownText = useMemo(() => {
     if (visibleLines.length === 0) return "No active plans";
@@ -1037,6 +797,10 @@ export default function BillsAndPaymentsPage() {
 
   // Download generated invoice statement
   const handleDownloadBillPdf = (bill: IssuedBillItem) => {
+    // Needs backend support — shown as upcoming until then (nothing is saved or charged here).
+    showToast("Downloading bills is upcoming — available soon.", "info");
+
+    /* Old fake/local-only version, kept for reference:
     if (bill.id === "none") {
       showToast("No issued bill available to download yet", "info");
       return;
@@ -1087,6 +851,7 @@ export default function BillsAndPaymentsPage() {
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
     showToast(`Downloaded statement ${bill.reference}`, "success");
+    */
   };
 
   // Cycle preferences on click
@@ -1116,6 +881,11 @@ export default function BillsAndPaymentsPage() {
 
   const handleSaveBillLimit = (e: React.FormEvent) => {
     e.preventDefault();
+    // Needs backend support — shown as upcoming until then (nothing is saved or charged here).
+    showToast("Setting a bill limit is upcoming — available soon.", "info");
+
+    /* Old fake/local-only version, kept for reference:
+    e.preventDefault();
     const check = validateSpendLimit(tempBillLimit);
     if (!check.isValid) {
       setBillLimitError(check.error || "Please enter a valid limit.");
@@ -1128,9 +898,15 @@ export default function BillsAndPaymentsPage() {
     persistBillingSetting({ billLimit: val });
     setBillLimitModalOpen(false);
     showToast(`Monthly mobile bill limit set to £${val.toFixed(2)}`, "success");
+    */
   };
 
   const handleSaveDirectDebit = (e: React.FormEvent) => {
+    e.preventDefault();
+    // Needs backend support — shown as upcoming until then (nothing is saved or charged here).
+    showToast("Setting up Direct Debit online is upcoming — available soon.", "info");
+
+    /* Old fake/local-only version, kept for reference:
     e.preventDefault();
     const errors: {
       name?: string;
@@ -1191,9 +967,14 @@ export default function BillsAndPaymentsPage() {
     }
     showToast(`Direct Debit mandate confirmed for ${nameCheck.cleaned} (••${val})`, "success");
     setDdModalOpen(false);
+    */
   };
 
   const handleRemoveDirectDebit = () => {
+    // Needs backend support — shown as upcoming until then (nothing is saved or charged here).
+    showToast("Removing a Direct Debit online is upcoming — available soon.", "info");
+
+    /* Old fake/local-only version, kept for reference:
     setBankLast2("—");
     setMandateStatusLabel("Not set up");
     setDdAccountName("");
@@ -1207,6 +988,7 @@ export default function BillsAndPaymentsPage() {
     }
     setDdModalOpen(false);
     showToast("Direct Debit mandate removed.", "info");
+    */
   };
 
   const handleSaveCard = (e: React.FormEvent) => {
@@ -1271,6 +1053,22 @@ export default function BillsAndPaymentsPage() {
     showToast(`Saved card (${newCard.brand} ••••${last4}) added successfully`, "success");
   };
 
+  // Saved cards from the backend: the default card feeds the "Make a payment" box
+  const handleCardsLoaded = useCallback((l: SavedCardsList) => {
+    if (!l.enabled) return;
+    const d = l.payment_methods.find((c) => c.is_default && !c.expired) || l.payment_methods.find((c) => !c.expired);
+    setSavedCard(
+      d
+        ? {
+            id: d.id,
+            brand: d.brand ? d.brand.charAt(0).toUpperCase() + d.brand.slice(1) : "Card",
+            last4: d.last4,
+            expiry: `${String(d.exp_month).padStart(2, "0")}/${String(d.exp_year).slice(-2)}`,
+          }
+        : null
+    );
+  }, []);
+
   const handleRemoveCard = () => {
     setSavedCard(null);
     if (typeof window !== "undefined") {
@@ -1319,6 +1117,51 @@ export default function BillsAndPaymentsPage() {
     setQueryChargeErrors({});
     setIsSubmittingQuery(true);
 
+    const billRefLabel = queryChargeBillRef || latestBill.reference || "Current billing cycle";
+
+    try {
+      const token = typeof window !== "undefined" ? localStorage.getItem("zoiko_token") || localStorage.getItem("driverx_token") : null;
+      if (!token) {
+        showToast("Please sign in again to send a billing query.", "info");
+        return;
+      }
+      const apiBase = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
+      const res = await fetch(`${apiBase}/api/support/tickets/`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Token ${token}`,
+        },
+        body: JSON.stringify({
+          category: "billing",
+          subject: `Billing Query: ${billRefLabel} · ${queryChargeCategory}`,
+            message: `Statement: ${billRefLabel}\nCategory: ${queryChargeCategory}\nDisputed Amount: ${queryChargeAmount ? `£${queryChargeAmount}` : "Full line item"}\n\nExplanation:\n${trimmedReason}`,
+        }),
+      });
+      if (!res.ok) {
+        showToast("We couldn't send your query. Please try again or contact support.", "info");
+        return;
+      }
+      const ticket = await res.json().catch(() => ({}));
+      const caseRef = ticket?.id ? `#${ticket.id}` : "";
+      setQueryChargeModalOpen(false);
+      setQueryChargeReason("");
+      setQueryChargeAmount("");
+      showToast(
+        caseRef
+          ? `Query submitted for ${billRefLabel}. Case reference: ${caseRef}`
+          : `Query submitted for ${billRefLabel}.`,
+        "success"
+      );
+    } catch {
+      showToast("We couldn't send your query. Please check your connection and try again.", "info");
+    } finally {
+      setIsSubmittingQuery(false);
+    }
+  };
+
+  /* Old version (sent 'Bearer' auth so it was rejected, never checked the result, showed a made-up
+     case reference and always said it worked), kept for reference:
     const caseRef = `ZM-${Math.floor(100000 + Math.random() * 900000)}`;
     const billRefLabel = queryChargeBillRef || latestBill.reference || "Current billing cycle";
 
@@ -1348,8 +1191,14 @@ export default function BillsAndPaymentsPage() {
       showToast(`Query submitted for ${billRefLabel}. Case reference: ${caseRef}`, "success");
     }
   };
+  */
 
   const handleMakeOneOffPayment = async (e: React.FormEvent) => {
+    e.preventDefault();
+    // Needs backend support — shown as upcoming until then (nothing is saved or charged here).
+    showToast("Making a payment here is upcoming — available soon.", "info");
+
+    /* Old fake/local-only version, kept for reference:
     e.preventDefault();
     const amt = parseFloat(paymentAmount);
     if (isNaN(amt) || amt < 1.0) {
@@ -1380,6 +1229,7 @@ export default function BillsAndPaymentsPage() {
     } finally {
       setIsProcessingPayment(false);
     }
+    */
   };
 
   // Spend Donut Gauge calculation
@@ -1439,7 +1289,8 @@ export default function BillsAndPaymentsPage() {
             <div className="flex items-center gap-2.5 flex-wrap">
               <div className="inline-flex items-center gap-1.5 text-xs text-[#54617E]">
                 <Clock className="w-3.5 h-3.5 text-[#54617E]" />
-                <span>Balance checked {freshnessTime}</span>
+                {/* was: <span>Balance checked {freshnessTime}</span> (no balance is read yet, so it claimed a check that did not happen) */}
+                <span>{showBillingUpcoming ? "Balance and bills: upcoming" : `Balance checked ${freshnessTime}`}</span>
               </div>
               <button
                 type="button"
@@ -1466,11 +1317,20 @@ export default function BillsAndPaymentsPage() {
                   <CreditCard className="w-4 h-4 text-[#E01C5B]" />
                 </div>
                 <div className="flex flex-col items-start pr-2">
-                  <span className="text-[#54617E] text-[10px] font-medium leading-3">
+                  <span className="text-[#54617E] text-[10px] font-medium leading-3 inline-flex items-center gap-1.5">
                     Billing account
+                    {showBillingUpcoming && (
+                      <span className="px-1.5 py-0.5 rounded-full bg-amber-50 border border-amber-200 text-amber-700 text-[9px] font-bold uppercase tracking-wide">
+                        Upcoming
+                      </span>
+                    )}
                   </span>
+                  {/* was: Account ••{mandateRefSuffix} · N lines (the suffix came from a bank mandate, not a billing account number) */}
                   <span className="text-[#0D1935] text-sm font-bold leading-5">
-                    Account ••{mandateRefSuffix} · {visibleLines.length}{" "}
+                    {userName && !/^(account\s*holder|account\s*member|member|customer)$/i.test(userName.trim())
+                      ? `${userName.trim()}’s account`
+                      : "Your account"}{" "}
+                    · {visibleLines.length}{" "}
                     {visibleLines.length === 1 ? "line" : "lines"}
                   </span>
                   <span className="text-[#54617E] text-[11px] font-normal leading-3">
@@ -1535,7 +1395,7 @@ export default function BillsAndPaymentsPage() {
                               {line.number}
                             </div>
                             <div className="text-[11px] text-[#54617E]">
-                              {line.planName} · £{line.monthlyPrice.toFixed(2)}/mo
+                              {line.planName} · £{line.monthlyPrice.toFixed(2)}/mo <StatusPill status={line.status} />
                             </div>
                           </div>
                           {selectedAccountScope === line.id && (
@@ -1554,6 +1414,11 @@ export default function BillsAndPaymentsPage() {
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-stretch">
             {/* Card 1: Next payment (Solid Pink Card, lg:col-span-5) */}
             <div className="lg:col-span-5 p-6 relative bg-[#E01C5B] rounded-3xl shadow-[0px_2px_8px_0px_rgba(18,27,52,0.03),0px_1px_2px_0px_rgba(18,27,52,0.04)] flex flex-col justify-between gap-4 overflow-hidden text-white">
+              {showBillingUpcoming && (
+                <span className="absolute top-4 right-4 z-10 px-2.5 py-1 rounded-full bg-white border border-amber-200 text-amber-700 text-[11px] font-bold shadow-sm">
+                  Upcoming
+                </span>
+              )}
               {/* Top-right 6x3 decorative dot matrix */}
               <div className="w-24 h-12 right-[18px] top-[16px] absolute opacity-15 inline-flex flex-col justify-start items-start gap-2.5 pointer-events-none">
                 {[0, 1, 2].map((row) => (
@@ -1693,8 +1558,8 @@ export default function BillsAndPaymentsPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    setTempBankLast2(bankLast2 === "—" ? "" : bankLast2);
-                    setDdModalOpen(true);
+                    // was: setTempBankLast2(...); setDdModalOpen(true); (local-only Direct Debit form)
+                    showToast("Setting up Direct Debit online is upcoming — available soon.", "info");
                   }}
                   className="px-3.5 py-2 rounded-xl border border-white/40 hover:bg-white/10 text-white text-xs font-semibold leading-4 transition cursor-pointer"
                 >
@@ -1704,7 +1569,12 @@ export default function BillsAndPaymentsPage() {
             </div>
 
             {/* Card 2: Account balance (White Card, lg:col-span-3) */}
-            <div className="lg:col-span-3 p-6 bg-white rounded-3xl shadow-[0px_2px_8px_0px_rgba(18,27,52,0.03),0px_1px_2px_0px_rgba(18,27,52,0.04)] flex flex-col justify-between gap-3.5">
+            <div className="relative lg:col-span-3 p-6 bg-white rounded-3xl shadow-[0px_2px_8px_0px_rgba(18,27,52,0.03),0px_1px_2px_0px_rgba(18,27,52,0.04)] flex flex-col justify-between gap-3.5">
+              {showBillingUpcoming && (
+                <span className="absolute top-4 right-4 z-10 px-2.5 py-1 rounded-full bg-white border border-amber-200 text-amber-700 text-[11px] font-bold shadow-sm">
+                  Upcoming
+                </span>
+              )}
               <div className="flex flex-col gap-3.5">
                 {/* Header */}
                 <div className="inline-flex items-center gap-2.5">
@@ -1810,7 +1680,12 @@ export default function BillsAndPaymentsPage() {
             </div>
 
             {/* Card 3: Latest issued bill (White Card, lg:col-span-4) */}
-            <div className="lg:col-span-4 p-6 bg-white rounded-3xl shadow-[0px_2px_8px_0px_rgba(18,27,52,0.03),0px_1px_2px_0px_rgba(18,27,52,0.04)] flex flex-col justify-between gap-3.5">
+            <div className="relative lg:col-span-4 p-6 bg-white rounded-3xl shadow-[0px_2px_8px_0px_rgba(18,27,52,0.03),0px_1px_2px_0px_rgba(18,27,52,0.04)] flex flex-col justify-between gap-3.5">
+              {showBillingUpcoming && (
+                <span className="absolute top-4 right-4 z-10 px-2.5 py-1 rounded-full bg-white border border-amber-200 text-amber-700 text-[11px] font-bold shadow-sm">
+                  Upcoming
+                </span>
+              )}
               <div className="flex flex-col gap-3.5">
                 {/* Header */}
                 <div className="inline-flex items-center gap-2.5">
@@ -1952,8 +1827,13 @@ export default function BillsAndPaymentsPage() {
             {/* Card 4: Billing history */}
             <div
               ref={historySectionRef}
-              className="p-6 bg-white rounded-3xl shadow-[0px_2px_8px_0px_rgba(18,27,52,0.03),0px_1px_2px_0px_rgba(18,27,52,0.04)] flex flex-col justify-between gap-3.5"
+              className="relative p-6 bg-white rounded-3xl shadow-[0px_2px_8px_0px_rgba(18,27,52,0.03),0px_1px_2px_0px_rgba(18,27,52,0.04)] flex flex-col justify-between gap-3.5"
             >
+              {showBillingUpcoming && (
+                <span className="absolute top-4 right-4 z-10 px-2.5 py-1 rounded-full bg-white border border-amber-200 text-amber-700 text-[11px] font-bold shadow-sm">
+                  Upcoming
+                </span>
+              )}
               <div className="flex flex-col gap-3.5">
                 {/* Header */}
                 <div className="inline-flex items-center gap-2.5">
@@ -2218,7 +2098,8 @@ export default function BillsAndPaymentsPage() {
                   </div>
                 </div>
 
-                {/* Method 1: Direct Debit Box */}
+                {/* Method 1: Direct Debit Box (removed per Figma; switched off with SHOW_DD_BOX) */}
+                {SHOW_DD_BOX && (
                 <div className="p-3.5 rounded-2xl border border-[#121E3E]/10 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
                     <div className="w-12 h-8 bg-[#0D1935] rounded-lg flex items-center justify-center shrink-0">
@@ -2263,15 +2144,27 @@ export default function BillsAndPaymentsPage() {
                   <button
                     type="button"
                     onClick={() => {
-                      setTempBankLast2(bankLast2 === "—" ? "" : bankLast2);
-                      setDdModalOpen(true);
+                      // was: setTempBankLast2(...); setDdModalOpen(true); (local-only Direct Debit form)
+                      showToast("Setting up Direct Debit online is upcoming — available soon.", "info");
                     }}
                     className="text-[#E01C5B] text-xs font-semibold hover:underline shrink-0 cursor-pointer"
                   >
                     {bankLast2 !== "—" && bankLast2 !== "" ? "Manage" : "Set up"}
                   </button>
                 </div>
+                )}
 
+                {/* Saved cards from the backend (Stripe). Hidden when the feature is off. */}
+                <SavedCardsPanel
+                  addOpen={cardModalOpen}
+                  setAddOpen={setCardModalOpen}
+                  onLoaded={handleCardsLoaded}
+                  onToast={showToast}
+                />
+
+                {/* Old local card box, kept for reference (switched off with SHOW_OLD_LOCAL_CARD) */}
+                {SHOW_OLD_LOCAL_CARD && (
+                <>
                 {/* Method 2: Saved Card Box */}
                 <div className="p-3.5 rounded-2xl border border-[#121E3E]/10 flex items-center justify-between gap-3">
                   <div className="flex items-center gap-3 min-w-0">
@@ -2344,6 +2237,8 @@ export default function BillsAndPaymentsPage() {
                   <Plus className="w-3.5 h-3.5" />
                   <span>Add or replace a card</span>
                 </button>
+                </>
+                )}
               </div>
 
               {/* Security Note */}
@@ -2357,7 +2252,12 @@ export default function BillsAndPaymentsPage() {
             </div>
 
             {/* Card 6: Billing settings */}
-            <div className="p-6 bg-white rounded-3xl shadow-[0px_2px_8px_0px_rgba(18,27,52,0.03),0px_1px_2px_0px_rgba(18,27,52,0.04)] flex flex-col justify-between gap-3.5">
+            <div className="relative p-6 bg-white rounded-3xl shadow-[0px_2px_8px_0px_rgba(18,27,52,0.03),0px_1px_2px_0px_rgba(18,27,52,0.04)] flex flex-col justify-between gap-3.5">
+              {showBillingUpcoming && (
+                <span className="absolute top-4 right-4 z-10 px-2.5 py-1 rounded-full bg-white border border-amber-200 text-amber-700 text-[11px] font-bold shadow-sm">
+                  Upcoming
+                </span>
+              )}
               <div className="flex flex-col gap-3.5">
                 {/* Header */}
                 <div className="inline-flex items-center gap-2.5">
@@ -2381,7 +2281,7 @@ export default function BillsAndPaymentsPage() {
                     type="button"
                     onClick={() => {
                       setTempBillLimit(billLimit.toFixed(2));
-                      setBillLimitModalOpen(true);
+                      showToast("Setting a bill limit is upcoming — available soon.", "info"); // was: setBillLimitModalOpen(true)
                     }}
                     className="py-3 flex items-center justify-between gap-2.5 text-left hover:bg-slate-50/70 rounded-xl px-1 transition cursor-pointer"
                   >
@@ -2505,8 +2405,13 @@ export default function BillsAndPaymentsPage() {
             {/* Card 7: Charges */}
             <div
               ref={chargesSectionRef}
-              className="p-6 bg-white rounded-3xl shadow-[0px_2px_8px_0px_rgba(18,27,52,0.03),0px_1px_2px_0px_rgba(18,27,52,0.04)] flex flex-col justify-between gap-3.5"
+              className="relative p-6 bg-white rounded-3xl shadow-[0px_2px_8px_0px_rgba(18,27,52,0.03),0px_1px_2px_0px_rgba(18,27,52,0.04)] flex flex-col justify-between gap-3.5"
             >
+              {showBillingUpcoming && (
+                <span className="absolute top-4 right-4 z-10 px-2.5 py-1 rounded-full bg-white border border-amber-200 text-amber-700 text-[11px] font-bold shadow-sm">
+                  Upcoming
+                </span>
+              )}
               <div className="flex flex-col gap-3.5">
                 {/* Header */}
                 <div className="inline-flex items-center gap-2.5">
@@ -2569,7 +2474,7 @@ export default function BillsAndPaymentsPage() {
                           </span>
                         </div>
                         <span className="text-[#0D1935] text-xs font-semibold shrink-0">
-                          £{line.monthlyPrice.toFixed(2)}
+                          {showBillingUpcoming ? "—" : `£${line.monthlyPrice.toFixed(2)}`}
                         </span>
                       </div>
                     ))
@@ -2674,7 +2579,12 @@ export default function BillsAndPaymentsPage() {
             </div>
 
             {/* Card 8: Spend toward your bill limit */}
-            <div className="p-6 bg-white rounded-3xl shadow-[0px_2px_8px_0px_rgba(18,27,52,0.03),0px_1px_2px_0px_rgba(18,27,52,0.04)] flex flex-col justify-between gap-3.5">
+            <div className="relative p-6 bg-white rounded-3xl shadow-[0px_2px_8px_0px_rgba(18,27,52,0.03),0px_1px_2px_0px_rgba(18,27,52,0.04)] flex flex-col justify-between gap-3.5">
+              {showBillingUpcoming && (
+                <span className="absolute top-4 right-4 z-10 px-2.5 py-1 rounded-full bg-white border border-amber-200 text-amber-700 text-[11px] font-bold shadow-sm">
+                  Upcoming
+                </span>
+              )}
               <div className="flex flex-col gap-3.5">
                 {/* Header */}
                 <div className="inline-flex items-center gap-2.5">
@@ -2809,7 +2719,7 @@ export default function BillsAndPaymentsPage() {
                   type="button"
                   onClick={() => {
                     setTempBillLimit(billLimit.toFixed(2));
-                    setBillLimitModalOpen(true);
+                    showToast("Setting a bill limit is upcoming — available soon.", "info"); // was: setBillLimitModalOpen(true)
                   }}
                   className="inline-flex items-center gap-1.5 text-[#E01C5B] text-xs font-semibold hover:underline cursor-pointer"
                 >
@@ -2831,7 +2741,8 @@ export default function BillsAndPaymentsPage() {
                     Quick actions
                   </h2>
                   <span className="text-[#54617E] text-xs font-normal leading-4">
-                    For billing account ••{mandateRefSuffix}
+                    {/* was: For billing account ••{mandateRefSuffix} */}
+                    For your billing account
                   </span>
                 </div>
               </div>
@@ -2842,9 +2753,8 @@ export default function BillsAndPaymentsPage() {
                 <button
                   type="button"
                   onClick={() => {
-                    setPaymentAmount(activeChargesTotal > 0 ? activeChargesTotal.toFixed(2) : "10.00");
-                    setPaymentError("");
-                    setMakePaymentModalOpen(true);
+                    // was: opened the payment popup (which only faked a payment)
+                    showToast("Making a payment here is upcoming — available soon.", "info");
                   }}
                   className="py-2.5 flex items-center justify-between gap-2.5 text-left hover:bg-slate-50/70 rounded-xl px-1 transition cursor-pointer"
                 >
@@ -2930,7 +2840,7 @@ export default function BillsAndPaymentsPage() {
                   type="button"
                   onClick={() => {
                     setTempBillLimit(billLimit.toFixed(2));
-                    setBillLimitModalOpen(true);
+                    showToast("Setting a bill limit is upcoming — available soon.", "info"); // was: setBillLimitModalOpen(true)
                   }}
                   className="py-2.5 border-t border-[#121E3E]/10 flex items-center justify-between gap-2.5 text-left hover:bg-slate-50/70 rounded-xl px-1 transition cursor-pointer"
                 >
@@ -3253,7 +3163,7 @@ export default function BillsAndPaymentsPage() {
       )}
 
       {/* 3. Add or Replace Saved Card Modal */}
-      {cardModalOpen && (
+      {SHOW_OLD_LOCAL_CARD && cardModalOpen && (
         <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
           <div className="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-slate-100 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between pb-4 border-b border-slate-100">

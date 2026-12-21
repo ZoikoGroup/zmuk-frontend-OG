@@ -896,7 +896,9 @@ export default function BlackFridayPage() {
                             isDark ? "text-white" : "text-[#C41E3A]"
                           }`}
                         >
-                          £{discountPrice}
+                          {/* PREVIOUS: £{discountPrice} (30% off worked out on this page).
+                              The discount now applies at checkout with the code, so the card shows the real plan price. */}
+                          £{basePrice}
                         </span>
                         <span
                           className={`text-xs font-medium ml-1 ${
@@ -916,7 +918,8 @@ export default function BlackFridayPage() {
                               : "bg-[#F3F4F6] text-[#374151]"
                           }`}
                         >
-                          Then £{basePrice} per month · {duration.toLowerCase()}
+                          {/* PREVIOUS: Then £{basePrice} per month · {duration.toLowerCase()} */}
+                          Apply code BLACKFRIDAY at checkout · {duration.toLowerCase()}
                         </span>
                       </div>
 
@@ -940,8 +943,8 @@ export default function BlackFridayPage() {
 
                     {/* Action Buttons: View Details + Buy this plan */}
                     <div className="mt-8 flex flex-col gap-2.5">
-                      <Link
-                        href={plan.slug ? `/plans/${plan.slug}` : "/plans"}
+                      {/* <Link
+                        href={plan.slug ? `/plans/${plan.slug}` : "/sim-only-plans"}
                         className={`w-full rounded-full border bg-transparent py-2.5 text-center text-xs sm:text-sm font-bold transition-all cursor-pointer ${
                           isDark
                             ? "border-white/30 text-white hover:bg-white/10"
@@ -949,7 +952,7 @@ export default function BlackFridayPage() {
                         }`}
                       >
                         View Details
-                      </Link>
+                      </Link> */}
                       <button
                         type="button"
                         onClick={() => handleBuyNow(plan)}

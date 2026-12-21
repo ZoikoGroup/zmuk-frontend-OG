@@ -4,7 +4,6 @@ import React, { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import DashboardSidebar from "../components/DashboardSidebar";
 import DashboardTopNav from "../components/DashboardTopNav";
-import beQuick from "../../utils/dasdbeQuickApi";
 import {
   Users,
   UserPlus,
@@ -316,38 +315,7 @@ export default function FamilyAndFriendsPage() {
         }
       }
 
-      let subscriberId: string | number | null = null;
-      let bqLines: any[] = [];
-      let bqDetails: any = null;
-
-      if (email) {
-        const subLookup = await beQuick.getSubscriberByEmail(email);
-        subscriberId =
-          subLookup && subLookup.subscriber_id ? subLookup.subscriber_id : null;
-
-        if (subscriberId) {
-          const [detailsRes, linesRes] = await Promise.all([
-            beQuick.getSubscriberDetails(subscriberId),
-            beQuick.getUserLines(subscriberId),
-          ]);
-          bqDetails = detailsRes;
-          bqLines = Array.isArray(linesRes)
-            ? linesRes
-            : linesRes?.lines || detailsRes?.subscribers?.[0]?.lines || [];
-        }
-      }
-
-      const subObj = bqDetails?.subscribers?.[0];
-      let resolvedFullName = name;
-      if (subObj) {
-        const fullName = [subObj.first_name, subObj.last_name]
-          .filter(Boolean)
-          .join(" ");
-        if (fullName) {
-          resolvedFullName = fullName;
-          setUserName(fullName);
-        }
-      }
+      const resolvedFullName = name;
 
       // Derive household name dynamically from user's surname unless customized
       const savedGroupTitle =
@@ -368,118 +336,12 @@ export default function FamilyAndFriendsPage() {
       }
 
       const firstOrder = djangoOrders[0];
-      const suffix = subscriberId
-        ? String(subscriberId).slice(-4)
-        : firstOrder?.id
+      const suffix = firstOrder?.id
         ? String(firstOrder.id).slice(-4)
         : "";
       setAccountSuffix(suffix);
 
       const assembledLines: FamilyLineRecord[] = [];
-
-      if (bqLines.length > 0) {
-        for (let idx = 0; idx < bqLines.length; idx++) {
-          const l = bqLines[idx];
-          const lineId = String(l.id || `line-${idx + 1}`);
-          const rawMsisdn = l.mdn || l.msisdn || l.phone_number || "";
-          const formattedMsisdn = rawMsisdn
-            ? formatUkPhone(rawMsisdn)
-            : `SIM #${idx + 1}`;
-
-          let planName = l.plan_name || "Zoiko Mobile Plan";
-          let dataTotalGb = 30;
-          let dataUsedGb = 0;
-          let renewDate = "28 Oct";
-          let monthlyPrice = 19.99;
-
-          try {
-            const [planRes, bucketsRes] = await Promise.all([
-              beQuick.getPlanDetails(lineId),
-              beQuick.getLineBuckets(lineId),
-            ]);
-            if (planRes?.plan?.name) {
-              planName = planRes.plan.name;
-            }
-            if (planRes?.plan?.price || planRes?.plan?.amount) {
-              const p = parseFloat(planRes.plan.price || planRes.plan.amount);
-              if (!isNaN(p) && p > 0) monthlyPrice = p;
-            }
-            const buckets =
-              bucketsRes?.buckets || bucketsRes?.service_buckets || [];
-            const dataBucket = buckets.find((b: any) =>
-              String(b.bucket_type || b.type || "")
-                .toLowerCase()
-                .includes("data")
-            );
-            if (dataBucket) {
-              const totalKb = Number(
-                dataBucket.total || dataBucket.initial_quantity || 0
-              );
-              const remKb = Number(
-                dataBucket.remaining || dataBucket.balance || 0
-              );
-              if (totalKb > 0) {
-                dataTotalGb = Math.max(
-                  1,
-                  Math.round((totalKb / (1024 * 1024)) * 10) / 10
-                );
-                const remGb = Math.max(
-                  0,
-                  Math.round((remKb / (1024 * 1024)) * 10) / 10
-                );
-                dataUsedGb = Math.max(
-                  0,
-                  Math.round((dataTotalGb - remGb) * 10) / 10
-                );
-              }
-              if (dataBucket.end_at || dataBucket.expires_at) {
-                const d = new Date(dataBucket.end_at || dataBucket.expires_at);
-                if (!isNaN(d.getTime())) {
-                  renewDate = d.toLocaleDateString("en-GB", {
-                    day: "numeric",
-                    month: "short",
-                  });
-                }
-              }
-            }
-          } catch {
-            // fallback to catalog match
-          }
-
-          const matchedCatalog = catalogPlans.find(
-            (cp: any) =>
-              String(cp.title || "").toLowerCase() ===
-              String(planName).toLowerCase()
-          );
-          if (matchedCatalog?.price) {
-            const cpPrice = parseFloat(matchedCatalog.price);
-            if (!isNaN(cpPrice) && cpPrice > 0) monthlyPrice = cpPrice;
-          }
-
-          const isOwnerLine = idx === 0;
-          const defaultMemberName = isOwnerLine
-            ? resolvedFullName
-            : l.label || l.nickname || `Line ${idx + 1} member`;
-
-          assembledLines.push({
-            id: lineId,
-            number: formattedMsisdn,
-            maskedNumber: isOwnerLine
-              ? formattedMsisdn
-              : maskPhoneNumber(formattedMsisdn),
-            planName,
-            monthlyPrice,
-            dataUsedGb,
-            dataTotalGb,
-            renewDate,
-            isOwnerLine,
-            memberName: defaultMemberName,
-            roleLabel: isOwnerLine ? "Group owner · bill payer" : "Adult member",
-            sharesUsageSummary: true,
-            status: "Active",
-          });
-        }
-      }
 
       if (assembledLines.length === 0 && djangoOrders.length > 0) {
         djangoOrders.forEach((ord: any, idx: number) => {

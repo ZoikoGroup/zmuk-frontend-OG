@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback, useRef } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import Link from "next/link";
+import { StatusPill } from "../components/LineStatusPill";
 import {
   CheckCircle2,
   AlertCircle,
@@ -39,9 +40,6 @@ import {
   AddNumberData,
 } from "../components/DashboardModals";
 
-// Real BeQuick API Helper
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-import beQuick from "../../utils/dasdbeQuickApi";
 import {
   getLines,
   submitClaim,
@@ -112,50 +110,6 @@ function formatUkNumber(mdn?: string | number): string {
   return String(mdn);
 }
 
-function kbToGb(kb: number): number {
-  return Number((kb / 1024 / 1024).toFixed(1));
-}
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function isEsim(line: any): boolean {
-  return (
-    line.is_esim === true ||
-    line.is_esim === "true" ||
-    line.is_esim === 1 ||
-    line.is_esim === "1" ||
-    (typeof line.sim_type === "string" && line.sim_type.toLowerCase() === "esim")
-  );
-}
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-function isPrimary(line: any): boolean {
-  return (
-    line.primary === true ||
-    line.primary === "true" ||
-    line.primary === 1 ||
-    line.primary === "1"
-  );
-}
-
-function niceStatus(status?: string): string {
-  switch ((status || "").toLowerCase()) {
-    case "active":
-      return "Active";
-    case "inactive":
-    case "paused":
-    case "suspended":
-      return "Paused";
-    case "cancelled":
-    case "terminated":
-      return "Inactive";
-    case "draft":
-    case "pending":
-      return "Pending";
-    default:
-      return status ? status.charAt(0).toUpperCase() + status.slice(1) : "Inactive";
-  }
-}
-
 export default function MyMobileNumbersPage() {
   const router = useRouter();
   const API_BASE = process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
@@ -190,7 +144,7 @@ export default function MyMobileNumbersPage() {
   // ── Dynamic Account Billing ──
   const [nextCollectionAmount, setNextCollectionAmount] = useState<number>(0);
   const [nextCollectionDate, setNextCollectionDate] = useState<string>("—");
-  const [paymentMethodLabel, setPaymentMethodLabel] = useState<string>("Direct Debit");
+  const [paymentMethodLabel] = useState<string>("Direct Debit");
   const [lastPaymentAmount, setLastPaymentAmount] = useState<number>(0);
   const [lastPaymentDate, setLastPaymentDate] = useState<string>("—");
   const [lastPaymentStatus, setLastPaymentStatus] = useState<string>("—");
@@ -247,7 +201,7 @@ export default function MyMobileNumbersPage() {
     setTimeout(() => setCopiedId(null), 2000);
   };
 
-  // ── Load 100% Dynamic Data from Django & BeQuick APIs ──
+  // ── Load 100% Dynamic Data from the Django API ──
   const loadDynamicNumbers = useCallback(async () => {
     setIsLoading(true);
     try {
@@ -364,7 +318,7 @@ export default function MyMobileNumbersPage() {
                       })
                     : "Pending",
                   contractType: l.term ? `${l.term} Plan` : "Monthly Rolling",
-                  networkTechnology: "5G",
+                  networkTechnology: "—", // was "5G" (made up, not from the backend)
                   price: l.plan?.price != null ? Number(l.plan.price) : 0,
                   isPrimary: idx === 0,
                   callsLabel: "Unlimited",
@@ -532,7 +486,7 @@ export default function MyMobileNumbersPage() {
                   renewDate: "Monthly",
                   activationDate,
                   contractType: "Monthly rolling",
-                  networkTechnology: "5G & 4G LTE",
+                  networkTechnology: "—", // was "5G & 4G LTE" (made up, not from the backend)
                   price,
                   isPrimary: false,
                   isUnlimited: isUnlim,
@@ -549,298 +503,11 @@ export default function MyMobileNumbersPage() {
         }
       }
 
-      // 2. Query BeQuick subscriber by email if not found in Django
-      if (!foundSubscriberId && email) {
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const subRes = (await beQuick.getSubscriberByEmail(email)) as any;
-          if (subRes && subRes.subscriber_id) {
-            foundSubscriberId = subRes.subscriber_id;
-          }
-        } catch (e) {
-          console.warn("Could not query BeQuick subscriber:", e);
-        }
-      }
-
-      // 3. If subscriber found, fetch subscriber details, live lines, plan details, bills & payment methods
       if (foundSubscriberId) {
         setSubscriberId(foundSubscriberId);
-
-        // Enrich user name from BeQuick subscriber record if available
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const subDetails = (await beQuick.getSubscriberDetails(foundSubscriberId)) as any;
-          const subObj = subDetails?.subscriber || subDetails?.subscribers?.[0] || subDetails;
-          if (subObj) {
-            const bqName = [subObj.first_name, subObj.last_name]
-              .filter(Boolean)
-              .join(" ")
-              .trim();
-            if (bqName) setUserName(bqName);
-          }
-        } catch {}
-
-        // Fetch User Lines
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const bqLines = ((await beQuick.getUserLines(foundSubscriberId)) || []) as any[];
-          if (bqLines && bqLines.length > 0) {
-            const newUsageMap: Record<string, LineUsageMetrics> = {};
-
-            const loadedLines: MobileNumberLine[] = await Promise.all(
-              // eslint-disable-next-line @typescript-eslint/no-explicit-any
-              bqLines.map(async (line: any, idx: number) => {
-                const lineId = String(line.id);
-                let planName = line.device_name || line.plan_name || "Zoiko Mobile Plan";
-                let renewDate = "Monthly";
-                const simType = isEsim(line) ? "eSIM" : "Physical SIM";
-                const status = niceStatus(line.status);
-                let activationDate =
-                  line.activated_at || line.created_at
-                    ? new Date(line.activated_at || line.created_at).toLocaleDateString(
-                        "en-GB",
-                        {
-                          day: "numeric",
-                          month: "short",
-                          year: "numeric",
-                        }
-                      )
-                    : "Confirmed by network";
-                let contractType = "Monthly rolling";
-                const networkTechnology = "5G eligible";
-                let price = Number(line.price || 0);
-                let isUnlim = false;
-                let roamingIncluded = true;
-                let callsLabel = "Unlimited UK calls";
-                let textsLabel = "Unlimited UK texts";
-
-                const metric: LineUsageMetrics = {
-                  dataRemaining: 0,
-                  dataTotal: 0,
-                  dataUsed: 0,
-                  callsRemaining: null,
-                  callsTotal: null,
-                  callsUnlimited: true,
-                  textsRemaining: null,
-                  textsTotal: null,
-                  textsUnlimited: true,
-                  roamingRemaining: 0,
-                  roamingTotal: 0,
-                };
-
-                try {
-                  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-                  const details = (await beQuick.getPlanDetails(line.id, true)) as any;
-                  const currentPlan = details?.current_plans?.[0];
-                  if (currentPlan?.name) {
-                    planName = currentPlan.name;
-                  }
-                  if (currentPlan?.price !== undefined) {
-                    price = Number(currentPlan.price);
-                  }
-                  if (currentPlan?.billing_period || currentPlan?.contract_type) {
-                    contractType = String(
-                      currentPlan.contract_type || currentPlan.billing_period
-                    );
-                  }
-
-                  // Match against Django catalogue plans if price or data allowance is missing
-                  const matchedCataloguePlan = cataloguePlans.find(
-                    (cp) =>
-                      cp.name?.toLowerCase() === planName.toLowerCase() ||
-                      planName.toLowerCase().includes(cp.name?.toLowerCase() || "___")
-                  );
-                  if (!price && matchedCataloguePlan) {
-                    price = Number(
-                      matchedCataloguePlan.price_30 ||
-                        matchedCataloguePlan.final_price ||
-                        matchedCataloguePlan.price ||
-                        0
-                    );
-                  }
-
-                  if (planName.toLowerCase().includes("unlimited")) {
-                    isUnlim = true;
-                  }
-
-                  if (details?.service_period?.start_at && activationDate === "Confirmed by network") {
-                    activationDate = new Date(
-                      details.service_period.start_at
-                    ).toLocaleDateString("en-GB", {
-                      day: "numeric",
-                      month: "short",
-                      year: "numeric",
-                    });
-                  }
-
-                  if (details?.service_period?.end_at) {
-                    const endDate = new Date(details.service_period.end_at);
-                    renewDate = endDate.toLocaleDateString("en-GB", {
-                      day: "numeric",
-                      month: "short",
-                    });
-                  }
-
-                  if (details?.usage_summary?.data) {
-                    const d = details.usage_summary.data;
-                    const tot = d.total ? kbToGb(Number(d.total)) : 0;
-                    const usd = d.used ? kbToGb(Number(d.used)) : 0;
-                    const rem =
-                      d.remaining !== undefined
-                        ? kbToGb(Number(d.remaining))
-                        : Math.max(0, Number((tot - usd).toFixed(1)));
-                    metric.dataTotal = tot;
-                    metric.dataUsed = usd;
-                    metric.dataRemaining = rem;
-                  } else if (matchedCataloguePlan?.data_allowance) {
-                    const parsedGb = parseFloat(
-                      String(matchedCataloguePlan.data_allowance)
-                    );
-                    if (!isNaN(parsedGb)) {
-                      metric.dataTotal = parsedGb;
-                      metric.dataRemaining = parsedGb;
-                    }
-                  }
-
-                  if (details?.usage_summary?.voice) {
-                    const v = details.usage_summary.voice;
-                    if (v.total && !v.unlimited) {
-                      metric.callsUnlimited = false;
-                      metric.callsTotal = Number(v.total);
-                      metric.callsRemaining = Number(v.remaining ?? v.total);
-                      callsLabel = `${metric.callsRemaining} mins left`;
-                    }
-                  }
-
-                  if (details?.usage_summary?.sms) {
-                    const s = details.usage_summary.sms;
-                    if (s.total && !s.unlimited) {
-                      metric.textsUnlimited = false;
-                      metric.textsTotal = Number(s.total);
-                      metric.textsRemaining = Number(s.remaining ?? s.total);
-                      textsLabel = `${metric.textsRemaining} texts left`;
-                    }
-                  }
-
-                  if (details?.usage_summary?.international_data) {
-                    const id = details.usage_summary.international_data;
-                    metric.roamingTotal = id.total ? kbToGb(Number(id.total)) : 0;
-                    metric.roamingRemaining =
-                      id.remaining !== undefined
-                        ? kbToGb(Number(id.remaining))
-                        : metric.roamingTotal;
-                    roamingIncluded = metric.roamingTotal > 0;
-                  }
-                } catch (e) {
-                  console.warn("Could not fetch plan details for line", line.id, e);
-                }
-
-                newUsageMap[lineId] = metric;
-
-                return {
-                  id: lineId,
-                  number: formatUkNumber(line.mdn),
-                  planName,
-                  simType,
-                  status,
-                  renewDate,
-                  activationDate,
-                  contractType,
-                  networkTechnology,
-                  price,
-                  isPrimary: isPrimary(line) || idx === 0,
-                  isUnlimited: isUnlim,
-                  transferInProgress: status === "Pending",
-                  callsLabel,
-                  textsLabel,
-                  roamingIncluded,
-                };
-              })
-            );
-
-            setLines(loadedLines);
-            setUsageMetrics(newUsageMap);
-            setUnreadNotifications(loadedLines.length);
-
-            const primary = loadedLines.find((l) => l.isPrimary) || loadedLines[0];
-            if (primary) {
-              setActiveLineId(primary.id);
-              setNextCollectionDate(primary.renewDate);
-            }
-
-            // Sum active line prices as fallback next collection amount if current bill is 0
-            const sumPrices = loadedLines
-              .filter((l) => l.status.toLowerCase() === "active")
-              .reduce((acc, l) => acc + (l.price || 0), 0);
-            if (sumPrices > 0) {
-              setNextCollectionAmount(Number(sumPrices.toFixed(2)));
-            }
-          }
-        } catch (e) {
-          console.warn("Error fetching user lines:", e);
-        }
-
-        // Fetch Payment Methods
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const pmRes = (await beQuick.getPaymentMethods(foundSubscriberId)) as any;
-          const pms = pmRes?.payment_methods || pmRes?.data || [];
-          if (Array.isArray(pms) && pms.length > 0) {
-            const pm = pms[0];
-            const typeStr = pm.payment_type || pm.type || "Direct Debit";
-            setPaymentMethodLabel(
-              typeStr.toLowerCase().includes("card") ? "Card payment" : "Direct Debit"
-            );
-          }
-        } catch {}
-
-        // Fetch Current Bill
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const bill = (await beQuick.getCurrentBill(foundSubscriberId)) as any;
-          if (bill) {
-            const tot = Number(bill.total || 0);
-            if (tot > 0) setNextCollectionAmount(tot);
-            if (bill.closed_at || bill.due_at) {
-              const bd = new Date(bill.closed_at || bill.due_at);
-              setNextCollectionDate(
-                bd.toLocaleDateString("en-GB", {
-                  day: "numeric",
-                  month: "short",
-                })
-              );
-            }
-          }
-        } catch (e) {
-          console.warn("Error fetching current bill:", e);
-        }
-
-        // Fetch BeQuick Orders
-        try {
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const ordRes = (await beQuick.getOrders(foundSubscriberId)) as any;
-          const list = ordRes?.orders || ordRes?.data || [];
-          if (list.length > 0) {
-            const first = list[0];
-            const amt = Number(first.amount || first.total || 0);
-            if (amt > 0) setLastPaymentAmount(amt);
-            if (first.created_at) {
-              setLastPaymentDate(
-                new Date(first.created_at).toLocaleDateString("en-GB", {
-                  day: "numeric",
-                  month: "short",
-                  year: "numeric",
-                })
-              );
-            }
-            setLastPaymentStatus(niceStatus(first.status || "Settled"));
-          }
-        } catch (e) {
-          console.warn("Error fetching orders:", e);
-        }
       }
 
-      // Merge BeQuick lines, Django SIM order lines, and local storage additions
+      // Merge Django SIM order lines, and local storage additions
       setLines((current) => {
         const combined = [...current];
         for (const osl of orderSimLines) {
@@ -869,7 +536,12 @@ export default function MyMobileNumbersPage() {
           return combined;
         }
 
-        // If no lines found from backend, use fallback user line
+        // No lines from the backend: show the empty state. We no longer make up a line or its usage.
+        setActiveLineId("");
+        setUnreadNotifications(0);
+        return [];
+
+        /* Old fallback (made up a line, price and usage from the saved phone number), kept for reference:
         const fallback = getFallbackUserLine(userData);
         if (!fallback) {
           setActiveLineId("");
@@ -923,6 +595,7 @@ export default function MyMobileNumbersPage() {
         });
         setUnreadNotifications(1);
         return [primaryLine];
+        */
       });
     } catch (err: any) {
       console.error("My mobile numbers dynamic load error:", err);
@@ -1032,6 +705,10 @@ export default function MyMobileNumbersPage() {
   };
 
   const handleApplyBooster = (addedGb: number, cost: number) => {
+    // Needs backend support — shown as upcoming until then (nothing is changed locally).
+    showToast("Buying data boosters here is upcoming — available soon.", "info");
+
+    /* Old local-only version (changed browser state only, no backend), kept for reference:
     if (!currentLine.id) return;
     if (currentLine.status === "Suspended" || currentLine.status === "Paused") {
       showToast("Cannot add booster to a paused or suspended line.", "error");
@@ -1058,6 +735,7 @@ export default function MyMobileNumbersPage() {
     });
     setNextCollectionAmount((prev) => Number((prev + cost).toFixed(2)));
     showToast(`Added +${addedGb} GB data booster (£${cost.toFixed(2)}) to ${currentLine.number}!`, "success");
+    */
   };
 
   const handleAddNewNumber = (data: AddNumberData) => {
@@ -1124,8 +802,12 @@ export default function MyMobileNumbersPage() {
   };
 
   const handleSelectPlan = (planName: string, planGb: number, price: number) => {
+    // Needs backend support — shown as upcoming until then (nothing is changed locally).
+    showToast("Changing plan from here is upcoming — available soon.", "info");
+
+    /* Old local-only version (changed browser state only, no backend), kept for reference:
     if (!currentLine.id) {
-      router.push("/plans");
+      router.push("/sim-only-plans");
       return;
     }
     if (currentLine.status === "Suspended" || currentLine.status === "Paused") {
@@ -1149,6 +831,7 @@ export default function MyMobileNumbersPage() {
       };
     });
     showToast(`Switched ${currentLine.number} to ${planName} (£${price.toFixed(2)}/mo)!`, "success");
+    */
   };
 
   const handleSetPrimary = (id: string) => {
@@ -1158,6 +841,32 @@ export default function MyMobileNumbersPage() {
     showToast(`Set ${target?.number || "number"} as your primary number.`);
   };
 
+  const handleReportActivity = async (note: string) => {
+    try {
+      const token = localStorage.getItem("zoiko_token") || localStorage.getItem("driverx_token") || "";
+      if (!token) {
+        showToast("Please sign in again to report a concern.", "error");
+        return;
+      }
+      const res = await fetch(`${API_BASE}/api/security/report/`, {
+        method: "POST",
+        headers: {
+          Authorization: `Token ${token}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ note }),
+      });
+      if (!res.ok) {
+        showToast("We couldn't send your report. Please try again or contact support.", "error");
+        return;
+      }
+      showToast("Security concern reported. Our UK team will respond urgently.");
+    } catch {
+      showToast("We couldn't send your report. Please check your connection and try again.", "error");
+    }
+  };
+
+  /* Old version (used a base URL that can be empty, ignored errors and always said it worked), kept for reference:
   const handleReportActivity = async (note: string) => {
     try {
       const token = localStorage.getItem("zoiko_token") || "";
@@ -1175,6 +884,7 @@ export default function MyMobileNumbersPage() {
     } catch {}
     showToast("Security concern reported. Our UK team will respond urgently.");
   };
+  */
 
   // SVG Ring calculation for Usage this month card
   const ringRadius = 35;
@@ -1284,6 +994,7 @@ export default function MyMobileNumbersPage() {
 
             {/* Right CTA: + Add a new number */}
             <div className="flex items-center gap-2">
+              {/* "Link SIM" button removed on request (kept for reference):
               <button
                 type="button"
                 onClick={() => {
@@ -1296,6 +1007,7 @@ export default function MyMobileNumbersPage() {
                 <Cpu className="w-4 h-4 text-slate-500" />
                 <span>Link SIM</span>
               </button>
+              */}
               <button
                 type="button"
                 onClick={() => router.push("/dashboard/add-new-number")}
@@ -1566,9 +1278,9 @@ export default function MyMobileNumbersPage() {
                                 : "bg-emerald-50 text-emerald-700 border border-emerald-200/60"
                             }`}
                           >
-                            <Check className="w-3 h-3 stroke-[3]" />
-                            <span>{line.status}</span>
+                            <StatusPill status={line.status} />
                           </span>
+                          {/* Old badge (green tick for every status): <Check className="w-3 h-3 stroke-[3]" /><span>{line.status}</span> */}
 
                           {line.isPrimary ? (
                             <span
@@ -1814,7 +1526,7 @@ export default function MyMobileNumbersPage() {
                   <button
                     type="button"
                     onClick={() =>
-                      hasLines ? setComparePlansOpen(true) : router.push("/plans")
+                      hasLines ? setComparePlansOpen(true) : router.push("/sim-only-plans")
                     }
                     className="text-xs font-semibold text-[#E01C5B] hover:underline flex items-center gap-1 flex-shrink-0 cursor-pointer"
                   >
@@ -1856,7 +1568,7 @@ export default function MyMobileNumbersPage() {
                     </div>
                   </div>
                   <Link
-                    href="/roaming-and-coverage"
+                    href="/roaming/rates"
                     className="text-xs font-semibold text-[#E01C5B] hover:underline flex items-center gap-1 flex-shrink-0"
                   >
                     <span>Check service status</span>
@@ -1874,7 +1586,7 @@ export default function MyMobileNumbersPage() {
                       {currentLine.activationDate}
                     </div>
                     <div className="text-[11px] text-slate-400 mt-0.5">
-                      {hasLines ? "Confirmed by the network" : "Awaiting activation"}
+                      {hasLines && currentLine.status === "Active" && currentLine.activationDate !== "Pending" ? "Confirmed by the network" : "Awaiting activation"}
                     </div>
                   </div>
                 </div>
@@ -1907,14 +1619,14 @@ export default function MyMobileNumbersPage() {
                       PAC to keep this number, or STAC if you don&apos;t
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setPacModalOpen(true)}
+                  {/* Was a button opening the PAC/STAC popup (its "Request via SMS" only showed a toast). Now goes to Switch & Save. */}
+                  <Link
+                    href="/switch-and-save"
                     className="text-xs font-semibold text-[#E01C5B] hover:underline flex items-center gap-1 flex-shrink-0 cursor-pointer"
                   >
                     <span>Get PAC or STAC</span>
                     <ArrowRight className="w-3.5 h-3.5" />
-                  </button>
+                  </Link>
                 </div>
               </div>
             </div>
@@ -1964,19 +1676,37 @@ export default function MyMobileNumbersPage() {
                     <Info className="w-3 h-3 text-slate-400 flex-shrink-0" />
                     <span>Not available online yet</span>
                   </div>
-                  <Link
-                    href="/dashboard/support"
-                    className="inline-block text-xs font-bold text-[#E01C5B] hover:underline mt-1"
-                  >
-                    Ask support to move it
-                  </Link>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1">
+                    <Link
+                      href={
+                        currentLine.id
+                          ? `/dashboard/sim-and-esim?lineId=${encodeURIComponent(currentLine.id)}`
+                          : "/dashboard/sim-and-esim"
+                      }
+                      className="inline-block text-xs font-bold text-[#E01C5B] hover:underline"
+                    >
+                      Open SIM &amp; eSIM
+                    </Link>
+                    <Link
+                      href="/dashboard/support"
+                      className="inline-block text-xs font-bold text-[#E01C5B] hover:underline"
+                    >
+                      Ask support to move it
+                    </Link>
+                  </div>
                 </div>
               </div>
 
               {/* Action 3: Replace lost or damaged SIM */}
               <button
                 type="button"
-                onClick={() => router.push("/dashboard/sim-and-esim/replace")}
+                onClick={() =>
+                  router.push(
+                    currentLine.id
+                      ? `/dashboard/sim-and-esim/replace?line=${encodeURIComponent(currentLine.id)}`
+                      : "/dashboard/sim-and-esim/replace"
+                  )
+                }
                 className="w-full p-3 rounded-xl bg-white hover:bg-pink-50/40 border border-pink-100/80 flex items-center justify-between gap-3 transition cursor-pointer text-left shadow-2xs"
               >
                 <div className="flex items-center gap-3 min-w-0">
@@ -1998,7 +1728,8 @@ export default function MyMobileNumbersPage() {
               {/* Action 4: Report a security concern */}
               <button
                 type="button"
-                onClick={() => router.push("/contact-us")}
+                // was: router.push("/contact-us") (public page). Now the account's own security page.
+                onClick={() => router.push("/dashboard/security")}
                 className="w-full p-3 rounded-xl bg-white hover:bg-pink-50/40 border border-pink-100/80 flex items-center justify-between gap-3 transition cursor-pointer text-left shadow-2xs"
               >
                 <div className="flex items-center gap-3 min-w-0">
@@ -2333,7 +2064,7 @@ export default function MyMobileNumbersPage() {
                 {/* Destination Zone Summary */}
                 <div className="divide-y divide-slate-100 mt-2 text-xs">
                   <Link
-                    href="/roaming-and-coverage"
+                    href="/roaming/rates"
                     className="py-2.5 flex items-center justify-between hover:bg-slate-50/70 px-1 rounded-lg transition"
                   >
                     <div className="flex items-center gap-2.5">
@@ -2357,7 +2088,7 @@ export default function MyMobileNumbersPage() {
                   </Link>
 
                   <Link
-                    href="/roaming-and-coverage"
+                    href="/roaming/rates"
                     className="py-2.5 flex items-center justify-between hover:bg-slate-50/70 px-1 rounded-lg transition"
                   >
                     <div className="flex items-center gap-2.5">
@@ -2540,6 +2271,28 @@ export default function MyMobileNumbersPage() {
                   const codeType = isPac.isValid ? "PAC" : "STAC";
 
                   try {
+                    // Real port request for this line (POST /api/v1/lines/<line_id>/port/).
+                    const isBackendLine =
+                      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(currentLine.id);
+                    if (!isBackendLine) {
+                      showToast(
+                        "Please choose a line from your Zoiko account to transfer a number to it.",
+                        "error"
+                      );
+                      return;
+                    }
+                    const port = await submitPort(currentLine.id, {
+                      code_type: codeType,
+                      code: portCode.trim().toUpperCase(),
+                      msisdn: formattedNum.replace(/\s+/g, ""),
+                    });
+                    showToast(port.message || `Transfer request received for ${formattedNum}.`, "success");
+                    loadDynamicNumbers();
+                  } catch (err) {
+                    showToast((err as Error)?.message || "We couldn't submit the transfer. Please check the details and try again.", "error");
+                    return;
+                  /* Old version (older /api/switch-requests/ call with no login token; it showed 'Transfer submitted!' even when it failed), kept for reference:
+                  try {
                     const res = await fetch(`${API_BASE}/api/switch-requests/`, {
                       method: "POST",
                       headers: { "Content-Type": "application/json" },
@@ -2570,6 +2323,7 @@ export default function MyMobileNumbersPage() {
                       `Transfer submitted! Switching ${formattedNum} to Zoiko using ${codeType} code.`,
                       "success"
                     );
+                  */
                   } finally {
                     setPortSubmitting(false);
                     setPacModalOpen(false);
