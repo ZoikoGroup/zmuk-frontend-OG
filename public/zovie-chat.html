@@ -943,6 +943,7 @@ loadVoice()
 
 function speak(text) {
   if (isMuted || !ukV) return // no UK female voice available → silent, never male or non-UK
+  if (isListening) return     // never speak while the mic is open — it would hear Zovie
   speechSynthesis.cancel()
   const clean = text.replace(/<[^>]+>/g,' ').replace(/https?:\/\/\S+/g,' ').replace(/[^\w\s',.!?£\-]/g,' ').replace(/\s{2,}/g,' ').trim()
   if (!clean) return
@@ -1472,19 +1473,56 @@ async function submitRating(closeAfter = false) {
 /* ══════════════════════════════════════════════════════
    SPEECH RECOGNITION
 ══════════════════════════════════════════════════════ */
+/* Browser speech engines don't know our brand names and guess common words
+   ("Zoiko" → "psycho", "Zoey co"…). Fix those guesses in the transcript only. */
+const SPEECH_FIXES = [
+  [/\b(psycho|psyco|sycho|zoey[\s-]?co|zoe[\s-]?co|zoi[\s-]?co|zoyko|zoico|zoeko|zoyco|zyco|zico|soyko|soico|joyko|joico|zoko)\b/gi, 'Zoiko'],
+  [/\b(zoe[\s-]?vie|zo[\s-]?vee|zovi|zoovie|zovee|zo[\s-]?v)\b/gi, 'Zovie'],
+]
+function fixSpeech(t) {
+  for (const [re, word] of SPEECH_FIXES) t = t.replace(re, word)
+  return t
+}
+
 if ('webkitSpeechRecognition' in window || 'SpeechRecognition' in window) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition
   recog = new SR()
-  recog.lang = 'en-GB'; recog.continuous = false; recog.interimResults = false; recog.maxAlternatives = 1
-  recog.onstart  = () => { isListening=true;  micBtn.classList.add('listening');    micSt.textContent='🎙️ Listening… speak now' }
-  recog.onend    = () => { isListening=false; micBtn.classList.remove('listening'); setTimeout(()=>micSt.textContent='',3000) }
+  // interimResults: words show in the input box live while the user speaks.
+  recog.lang = 'en-GB'; recog.continuous = false; recog.interimResults = true; recog.maxAlternatives = 1
+  let micBase = '' // text already typed before the mic started; speech is appended to it
+  recog.onstart  = () => {
+    isListening = true; micBtn.classList.add('listening'); micSt.textContent = '🎙️ Listening… speak now'
+    micBase = inp.value.trim() ? inp.value.trim() + ' ' : ''
+  }
+  recog.onresult = e => {
+    let t = ''
+    for (let i = 0; i < e.results.length; i++) t += e.results[i][0].transcript
+    inp.value = micBase + fixSpeech(t.trim())
+    inp.dispatchEvent(new Event('input')) // keep the textarea auto-resize in step
+    micSt.textContent = e.results[e.results.length - 1].isFinal
+      ? '✅ Got it — edit if needed, then press send'
+      : '🎙️ Listening…'
+  }
+  recog.onend    = () => {
+    isListening = false; micBtn.classList.remove('listening')
+    // Leave the transcript in the input for the user to review, with the cursor at the end.
+    if (inp.value && !inp.disabled) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length) }
+    setTimeout(() => micSt.textContent = '', 3000)
+  }
   recog.onerror  = e  => { isListening=false; micBtn.classList.remove('listening'); micSt.textContent=e.error==='no-speech'?'No speech detected.':'Mic error: '+e.error; setTimeout(()=>micSt.textContent='',3500) }
-  recog.onresult = e  => { const t=e.results[0][0].transcript.trim(); micSt.textContent=`✅ Heard: "${t}"`; sendMessage(t) }
 }
 micBtn.onclick = () => {
   if (!recog) { micSt.textContent='Speech not supported in this browser.'; setTimeout(()=>micSt.textContent='',3000); return }
-  if (isListening) recog.stop()
-  else try { recog.start() } catch(e) { micSt.textContent='Mic busy — try again.' }
+  if (isListening) { recog.stop(); return }
+  const startRecog = () => { try { recog.start() } catch(e) { micSt.textContent='Mic busy — try again.' } }
+  if (speechSynthesis.speaking || speechSynthesis.pending) {
+    // Stop Zovie's voice first, and give the speaker a moment to go quiet,
+    // so the mic doesn't pick up (and type out) what Zovie was saying.
+    speechSynthesis.cancel()
+    setTimeout(startRecog, 300)
+  } else {
+    startRecog()
+  }
 }
 
 /* ══════════════════════════════════════════════════════
