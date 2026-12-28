@@ -273,119 +273,90 @@ export default function ZoikoMobileHome() {
     <div className="w-full bg-[#FAFAFC] text-slate-800 font-sans selection:bg-[#E01C5B] selection:text-white overflow-x-hidden">
       
       {/* ─── 1. HERO SECTION ───────────────────────────────────────────────── */}
-      <section className="relative w-full overflow-hidden bg-gradient-to-r from-[#F6F6F8] via-[#F9F9FB] via-35% to-white to-55% min-h-0 md:min-h-[520px] lg:min-h-[572px] flex items-center">
-        <div className="hidden md:block absolute right-0 top-0 md:w-[66%] h-full pointer-events-none z-0">
-          <Image
-            src="/images/updated-home-page/A smiling woman wearing headphones.png"
-            alt="Smiling woman wearing headphones with dog in London"
-            fill
-            priority
-              className="object-cover object-[78%_top] sm:object-[75%_top] md:object-center"
-            sizes="(max-width: 768px) 100vw, 66vw"
-          />
-          {/* Left-edge gradient melt matching Figma 6% -> 28% */}
-          <div className="absolute inset-0 bg-gradient-to-r from-[#F8F9FA] via-[#F8F9FA]/90 via-[8%] to-transparent to-[32%]" />
-        </div>
+      <section className="relative isolate flex w-full items-end overflow-hidden bg-[#0E1550] min-h-[640px] sm:min-h-[600px] md:items-center lg:min-h-[clamp(600px,calc(100svh-200px),820px)]">
+        {/* Background photo (woman, dog, skyline + bottom wave) */}
+        <Image
+          src="/images/updated-home-page/hero-wireless-moves-you.jpg"
+          alt="Smiling woman with headphones checking her phone next to her French bulldog by the waterfront"
+          fill
+          priority
+          sizes="100vw"
+          className="-z-20 object-cover object-[72%_center] md:object-center"
+        />
 
-        {/* Bottom Curved / Slanted Accent Band & White Floor (Figma top-[443.35px] frame) */}
-        <div className="absolute bottom-0 left-0 right-0 h-16 sm:h-28 lg:h-32 z-10 pointer-events-none overflow-hidden">
-          <svg
-            viewBox="0 0 1440 128"
-            fill="none"
-            xmlns="http://www.w3.org/2000/svg"
-            className="w-full h-full"
-            preserveAspectRatio="none"
-          >
-            <defs>
-              <linearGradient id="heroRoseSlopeGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stopColor="rgba(247, 179, 206, 0.45)" />
-                <stop offset="55%" stopColor="#FA2268" />
-                <stop offset="100%" stopColor="#E81D5F" />
-              </linearGradient>
-              <linearGradient id="heroOrangeAccentGrad" x1="0%" y1="0%" x2="100%" y2="0%">
-                <stop offset="0%" stopColor="rgba(255, 255, 255, 0)" />
-                <stop offset="60%" stopColor="#FB923C" />
-                <stop offset="100%" stopColor="#FDBA74" />
-              </linearGradient>
-            </defs>
-            {/* Subtle warm orange lower highlight on right half */}
-            <path
-              d="M520 68 L1440 50 L1440 84 L520 84 Z"
-              fill="url(#heroOrangeAccentGrad)"
-            />
-            {/* Slanted rose gradient ribbon rising smoothly to the right */}
-            <path
-              d="M0 58 Q 560 44 1440 6 L1440 66 L0 66 Z"
-              fill="url(#heroRoseSlopeGrad)"
-            />
-            {/* Clean white horizontal floor overlapped by the floating ribbon card */}
-            <rect x="0" y="64" width="1440" height="64" fill="#FFFFFF" />
-          </svg>
-        </div>
+        {/* Readability overlays: navy from the bottom on mobile, from the left on larger screens */}
+        <div className="pointer-events-none absolute inset-0 -z-10 bg-gradient-to-t from-[#0E1550] via-[#0E1550]/80 via-45% to-[#0E1550]/10 md:hidden" />
+        <div className="pointer-events-none absolute inset-0 -z-10 hidden bg-gradient-to-r from-[#0E1550]/85 via-[#0E1550]/40 via-40% to-transparent to-60% md:block" />
 
-        {/* Left Hero Content */}
-        <div className="relative z-20 w-full px-4 sm:px-8 lg:px-12 pt-6 sm:pt-8 lg:pt-7 pb-12 sm:pb-24 lg:pb-36">
-          <div className="w-full md:max-w-[56%] lg:max-w-[680px] xl:max-w-[777.60px] mr-auto flex flex-col items-start text-left gap-3.5 sm:gap-5">
-            {/* Tagline & Divider */}
-            <div className="flex flex-col items-start gap-1.5 sm:gap-2">
-              <span className="text-[#141A45] text-[11px] sm:text-sm lg:text-base font-extrabold uppercase leading-tight sm:leading-6 tracking-[1.8px] sm:tracking-[3px] lg:tracking-[4.07px]">
-                The Animal &amp; Music Loving Network
-              </span>
-              <div className="w-20 sm:w-32 h-1 bg-[#E81D5F] rounded-xs" />
-            </div>
+        {/* Content */}
+        <div className="relative w-full px-5 pb-24 pt-40 sm:px-8 sm:pb-28 sm:pt-48 md:pb-32 md:pt-16 lg:px-12 lg:pb-36 xl:px-20">
+          <div className="mx-auto w-full max-w-[1400px]">
+            <div className="flex max-w-[600px] flex-col items-start gap-4 text-left sm:gap-5 lg:max-w-[640px]">
+              {/* Headline */}
+              <h1 className="text-[40px] font-black leading-[1.02] tracking-tight text-white drop-shadow-[0_4px_24px_rgba(0,0,0,0.35)] sm:text-6xl lg:text-7xl">
+                Wireless that
+                <br />
+                <span className="italic">
+                  <span className="text-[#FF2E8A]">moves</span>{" "}
+                  <span className="bg-gradient-to-r from-[#FFB020] to-[#FF8A00] bg-clip-text text-transparent">you.</span>
+                </span>
+              </h1>
 
-            {/* Main Heading */}
-            <h1 className="pt-0.5 sm:pt-1.5 flex flex-col items-start gap-0.5 text-2xl xs:text-3xl sm:text-4xl lg:text-5xl font-extrabold leading-tight sm:leading-[48px] lg:leading-[54px] tracking-tight">
-              <span className="text-[#0D4A36]">Stay connected to</span>
-              <span className="text-[#C80F57]">what you love.</span>
-            </h1>
-
-            {/* Subheading - Drops 'and more' to the line below so it never covers the woman's face/mouth */}
-            <p className="w-full max-w-[280px] xs:max-w-[340px] sm:max-w-[500px] lg:max-w-[654.80px] text-[#141A45] text-sm xs:text-base sm:text-xl lg:text-2xl font-medium leading-snug sm:leading-7 lg:leading-8">
-              Flexible mobile plans, easy switching
-              <br />
-              and more freedom to
-              <br className="inline sm:hidden" />
-              <span className="inline sm:ml-1.5">stay connected across the UK and beyond.</span>
-            </p>
-
-            {/* Frosted Deal Card */}
-            <div className="w-full max-w-[340px] sm:max-w-none sm:w-auto px-4 py-3 sm:px-6 sm:pt-5 sm:pb-3.5 relative bg-gradient-to-r from-[#F0F1F5]/90 to-[#F6F7FA]/90 rounded-2xl sm:rounded-3xl outline outline-1 outline-offset-[-1px] outline-[#F9C6DA] backdrop-blur-[6px] shadow-[0px_14px_30px_-18px_rgba(200,15,87,0.45)] inline-flex flex-row items-center">
-              <div className="pr-3.5 sm:pr-9 border-r-2 border-[#F5B8D0] flex flex-col items-start gap-0.5 sm:gap-1 shrink-0">
-                <div className="text-[#C80F57] text-2xl sm:text-4xl font-extrabold leading-tight">30GB</div>
-                <div className="text-[#C80F57] text-xs sm:text-lg font-medium leading-tight">
-                  Unlimited UK Calls &amp; Texts
-                </div>
+              {/* Tagline */}
+              <div>
+                <p className="text-lg font-medium italic text-white/95 sm:text-2xl">
+                  The Animal &amp; Music Loving Network.<sup className="ml-0.5 text-[0.55em] not-italic">™</sup>
+                </p>
+                <div className="mt-2 h-1 w-48 rounded-full bg-gradient-to-r from-[#FF2E8A] via-[#FF6A3D] to-[#FFB020] sm:w-64" />
               </div>
-              <div className="pl-3.5 sm:pl-9 flex flex-col items-start min-w-0">
-                <div className="text-[#141A45] text-xs sm:text-lg font-medium leading-tight">From just</div>
-                <div className="flex items-baseline gap-1">
-                  <span className="text-[#C80F57] text-2xl sm:text-4xl font-extrabold leading-tight">£16.99</span>
-                  <span className="text-[#C80F57] text-sm sm:text-xl font-medium leading-tight">/month</span>
-                </div>
-                <div className="text-[#4E5A8A] text-[10px] sm:text-xs font-normal leading-tight mt-0.5 truncate">
-                  Zoiko Max 30GB · 24-month contract
-                </div>
+
+              {/* Sub copy */}
+              <p className="max-w-[520px] text-sm leading-relaxed text-white/85 sm:text-lg">
+                Affordable, flexible mobile plans for people who love their pets, their music and the freedom to stay
+                connected across the UK and beyond.
+              </p>
+
+              {/* Price pill */}
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                <span className="inline-flex items-center gap-2 rounded-full bg-gradient-to-r from-[#E6007E] to-[#FF2E8A] px-5 py-2 text-sm font-bold text-white shadow-[0_10px_24px_-8px_rgba(230,0,126,0.7)] sm:text-base">
+                  30GB from <span className="text-2xl font-black leading-none sm:text-[28px]">£16.99</span> per month
+                </span>
+                <Link href="/plans" className="text-xs font-semibold text-white/90 underline underline-offset-4 hover:text-white sm:text-sm">
+                  See plan terms
+                </Link>
               </div>
-            </div>
 
-            {/* Hero CTA Buttons */}
-            <div className="w-full sm:w-auto pt-1 flex flex-row flex-wrap items-center gap-2.5 sm:gap-5">
-              <a
-                href="#plans"
-                className="flex-1 sm:flex-initial sm:min-w-[200px] min-h-11 sm:min-h-14 px-4 sm:px-8 py-2.5 sm:py-3 rounded-full bg-gradient-to-b from-[#FA2268] to-[#C80F57] shadow-[0px_12px_24px_-10px_rgba(200,15,87,0.60)] text-white text-sm sm:text-xl font-extrabold leading-6 hover:brightness-105 transition-all flex items-center justify-center gap-1.5 sm:gap-2 group cursor-pointer"
-              >
-                <span>View Plans</span>
-                <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.4] transition-transform group-hover:translate-x-1" />
-              </a>
+              {/* CTAs */}
+              <div className="flex w-full flex-col gap-3 pt-1 sm:w-auto sm:flex-row sm:gap-4">
+                <a
+                  href="#plans"
+                  className="group inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-gradient-to-b from-[#FA2268] to-[#E6007E] px-7 text-base font-extrabold text-white shadow-[0_12px_28px_-8px_rgba(230,0,126,0.75)] transition hover:brightness-110 sm:min-h-14 sm:px-8 sm:text-lg"
+                >
+                  Explore Plans
+                  <ArrowRight className="h-5 w-5 transition-transform group-hover:translate-x-1" />
+                </a>
+                <Link
+                  href="/sim-check"
+                  className="group inline-flex min-h-12 items-center justify-center gap-2 rounded-full border-2 border-white/90 bg-[#0E1550]/40 px-7 text-base font-extrabold text-white backdrop-blur-sm transition hover:bg-white hover:text-[#0E1550] sm:min-h-14 sm:px-8 sm:text-lg"
+                >
+                  Bring Your Phone
+                  <ArrowRight className="h-5 w-5 transition-transform group-hover:translate-x-1" />
+                </Link>
+              </div>
 
-              <Link
-                href="/switch-and-save"
-                className="flex-1 sm:flex-initial sm:min-w-[220px] min-h-11 sm:min-h-14 px-4 sm:px-8 py-2.5 sm:py-3 rounded-full bg-white/90 outline outline-2 outline-offset-[-2px] outline-[#E81D5F] text-[#C80F57] text-sm sm:text-xl font-extrabold leading-6 hover:bg-pink-50 transition-all flex items-center justify-center gap-1.5 sm:gap-2 group cursor-pointer"
-              >
-                <span>Switch &amp; Save</span>
-                <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5 stroke-[2.4] text-[#C80F57] transition-transform group-hover:translate-x-1" />
-              </Link>
+              {/* Highlights */}
+              <ul className="mt-2 grid w-full grid-cols-3 gap-2 text-white sm:mt-4 sm:flex sm:w-auto sm:gap-0 sm:divide-x sm:divide-white/25">
+                {[
+                  { Icon: Layers, label: "Flexible Mobile Plans" },
+                  { Icon: PawPrint, label: "Supporting Animal Welfare" },
+                  { Icon: Music, label: "Music, Events & Exclusives" },
+                ].map(({ Icon, label }) => (
+                  <li key={label} className="flex flex-col items-start gap-1.5 sm:flex-row sm:items-center sm:gap-2.5 sm:px-5 sm:first:pl-0">
+                    <Icon className="h-5 w-5 shrink-0 text-[#FF2E8A] sm:h-6 sm:w-6" />
+                    <span className="max-w-[120px] text-[11px] font-bold leading-tight sm:text-sm">{label}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
           </div>
         </div>
